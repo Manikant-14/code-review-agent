@@ -75,12 +75,20 @@ PROVIDERS = {
 # Judge from the critic/judge mini-test: Gemma answered 6/6 correctly (Qwen and Flash Lite 4/7).
 # Critic stays None on purpose: no tested model was reliable with diff-only context, so it is
 # decided in Phase 4 on the pilot with the real critic prompt.
-MODELS = {"reviewer": "groq:openai/gpt-oss-120b", "critic": None, "judge": "gemini:gemma-4-31b-it"}
-TEMPERATURES = {"reviewer": 0.2, "critic": 0.0, "judge": 0.0}
+# Repro writer (Phase 4 step 2b): a fourth role, also distinct from the others. Exact id, no -latest or preview alias.
+# The pilot bake-off compares it with gemini:gemini-3.1-flash-lite; the choice is frozen before any dev-set run.
+MODELS = {"reviewer": "groq:openai/gpt-oss-120b", "critic": None, "judge": "gemini:gemma-4-31b-it",
+          "repro": "gemini:gemini-3.5-flash-lite"}
+TEMPERATURES = {"reviewer": 0.2, "critic": 0.0, "judge": 0.0, "repro": 0.0}
 # Requests per minute per model id (see AI Studio > Rate Limit); DEFAULT_RPM if not listed.
 # Groq free tier is limited by tokens per minute (8K), not requests: 3 RPM leaves headroom.
-RPM_LIMITS = {"groq:openai/gpt-oss-120b": 3, "gemini:gemma-4-31b-it": 6}
+RPM_LIMITS = {"groq:openai/gpt-oss-120b": 3, "gemini:gemma-4-31b-it": 6,
+              "gemini:gemini-3.5-flash-lite": 10, "gemini:gemini-3.1-flash-lite": 10}
 DEFAULT_RPM = 4
+
+# Repro generation: a second attempt only after invalid or non-collecting code; how much error output it is shown.
+REPRO_MAX_ATTEMPTS = 2
+REPRO_OUTPUT_TAIL_CHARS = 1200
 
 _chosen = [m for m in MODELS.values() if m]
 assert len(set(_chosen)) == len(_chosen), "reviewer, critic and judge must be different models"

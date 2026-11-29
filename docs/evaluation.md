@@ -178,3 +178,20 @@ interval wherever its bootstrap band has zero width.
 - Known weakness, reported rather than hidden: a repro written from a wrong claim can encode the same misconception
   and verify a false finding. Pilot and dev reports include the share of sandbox_verified = 1.0 among findings the
   judge labels false, and the share of 0.0 among true ones (a true finding wrongly vetoed).
+
+## Repro generation (added 2026-11-29, before any dev-set run)
+- Writer model: gemini:gemini-3.5-flash-lite (exact id; no -latest or preview alias), a fourth role that differs from
+  the reviewer, critic and judge. The pilot bake-off runs the same findings through gemini:gemini-3.1-flash-lite.
+  Selection rule, fixed now: the model with fewer false verifications (sandbox_verified = 1.0 on a finding labeled
+  false); on a tie, the one that verifies more true findings. The winner is frozen before any dev-set run. The pilot
+  has few findings, so this is a plumbing and sanity check, not a measured difference.
+- Input: the reviewer's own input (annotated diff plus enclosing function) and the finding (file, line, claim,
+  expected_failure). Never the fixed commit, BugsInPy's tests or labels. Prompt version repro-v1, temperature 0.0.
+  The model may decline by returning an empty test (verdict unavailable, reason no_repro).
+- Attempts: at most 2. A second attempt happens only when the first test is not valid Python for the project's
+  version or fails at collection, and it is shown the error output (at most 1200 characters). A test that runs and
+  fails for the wrong reason is judged as it is, not retried. Findings without an expected_failure make no model call.
+- The bake-off also runs each repro on the other commit's tree (the fixed one for a positive run) to measure the
+  generator; that run never influences a verdict and does not exist at review time.
+- Reported for every model: true findings verified 1.0 (yield), false findings verified 1.0 (false verification),
+  true findings vetoed 0.0, and for verified true findings how many pass on the fixed tree.
