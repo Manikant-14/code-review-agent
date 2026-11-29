@@ -224,6 +224,9 @@ def ensure_image(spec: EnvSpec, docker: Optional[Callable] = None, log: Callable
     docker = docker or _docker
     meta_path = SANDBOX_DIR / f"env_{spec.key}.json"
     r = docker(["image", "inspect", spec.tag], 60)
+    if r.returncode != 0 and "no such image" not in _text(r.stderr).lower():
+        # not "image missing": the daemon is down or unreachable, so building would only fail more confusingly
+        raise SandboxError("docker is not reachable (is Docker Desktop running?): " + _text(r.stderr, 300).strip())
     if r.returncode == 0:
         failed = json.loads(meta_path.read_text(encoding="utf-8"))["pip_failed"] if meta_path.exists() else []
         return spec.tag, failed

@@ -183,7 +183,8 @@ def test_ensure_image_reuses_existing_and_builds_missing(sandbox_dir):
     def docker(args, timeout, check_timeout_kill=None):
         calls.append(args[:2])
         if args[0] == "image":
-            return subprocess.CompletedProcess(args, 1 if len([c for c in calls if c[0] == "image"]) == 1 else 0, b"", b"")
+            missing = len([c for c in calls if c[0] == "image"]) == 1
+            return subprocess.CompletedProcess(args, 1 if missing else 0, b"", b"Error: No such image: x" if missing else b"")
         if args[0] == "run":
             return subprocess.CompletedProcess(args, 0, b"brotlipy==0.7.0\n", b"")
         return subprocess.CompletedProcess(args, 0, b"sha256:abc", b"")
@@ -197,9 +198,23 @@ def test_ensure_image_reuses_existing_and_builds_missing(sandbox_dir):
     assert [c[0] for c in calls[n:]] == ["image"]
 
 
+def test_ensure_image_daemon_down_is_not_mistaken_for_a_missing_image(sandbox_dir):
+    spec = sb.EnvSpec("p-1", "3.7", [])
+    calls = []
+
+    def docker(args, timeout, check_timeout_kill=None):
+        calls.append(args[0])
+        return subprocess.CompletedProcess(args, 1, b"", b"failed to connect to the docker API at npipe:////./pipe/x")
+    with pytest.raises(sb.SandboxError, match="Docker Desktop"):
+        sb.ensure_image(spec, docker, log=lambda m: None)
+    assert calls == ["image"]            # it did not go on to attempt a build
+
+
 def test_ensure_image_build_failure_raises(sandbox_dir):
     spec = sb.EnvSpec("p-1", "3.7", [])
     def docker(args, timeout, check_timeout_kill=None):
+        if args[0] == "image":
+            return subprocess.CompletedProcess(args, 1, b"", b"Error: No such image: x")
         return subprocess.CompletedProcess(args, 1, b"", b"no space left")
     with pytest.raises(sb.SandboxError, match="no space left"):
         sb.ensure_image(spec, docker, log=lambda m: None)
