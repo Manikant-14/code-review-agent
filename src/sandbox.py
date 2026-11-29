@@ -71,7 +71,7 @@ SRC="${SRC:-/src}"; OUT="${OUT:-/out}"; PY="${PYTHON:-python}"; LIMIT="${LIMIT:-
 cd "$SRC" || { echo 99 > "$OUT/rc"; exit 0; }
 export COVERAGE_FILE="$OUT/.coverage"
 if [ "${1:-cmd}" = "cov" ]; then
-  timeout -s KILL "$LIMIT" "$PY" -m coverage run --source="$SRC" -m pytest -q -p no:cacheprovider "$SRC/sandbox_repro_test.py" > "$OUT/output.log" 2>&1
+  PYTHONPATH="$OUT:${PYTHONPATH:-}" timeout -s KILL "$LIMIT" "$PY" -m coverage run --source="$SRC" -m pytest -q -p no:cacheprovider -p sandbox_plugin "$SRC/sandbox_repro_test.py" > "$OUT/output.log" 2>&1
   rc=$?
   echo "$rc" > "$OUT/rc"
   "$PY" -m coverage json -q -o "$OUT/cov.json" >> "$OUT/output.log" 2>&1 || true
@@ -82,6 +82,56 @@ else
 fi
 exit 0
 """
+
+
+# Records what happened to each test (exception type, traceback files, outcome) so the verdict does not parse text.
+# Written next to itself as result.json at the end of the session. Loaded with `-p sandbox_plugin`.
+SANDBOX_PLUGIN = r'''import json
+import os
+
+import pytest
+
+_OUT = os.path.dirname(os.path.abspath(__file__))
+_DATA = {"tests": [], "collect_errors": [], "exitstatus": None}
+
+
+def _frames(tb, limit=40):
+    out = []
+    while tb is not None and len(out) < limit:
+        out.append([tb.tb_frame.f_code.co_filename, tb.tb_lineno])
+        tb = tb.tb_next
+    return out
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    outcome = yield
+    rep = outcome.get_result()
+    rec = {"nodeid": item.nodeid, "when": call.when, "outcome": rep.outcome}
+    if call.excinfo is not None:
+        t = call.excinfo.type
+        rec["exc_type"] = t.__name__
+        rec["exc_module"] = getattr(t, "__module__", "")
+        rec["exc_msg"] = str(call.excinfo.value)[:300]
+        rec["frames"] = _frames(call.excinfo.tb)
+    _DATA["tests"].append(rec)
+
+
+def pytest_collectreport(report):
+    if report.failed:
+        _DATA["collect_errors"].append({"nodeid": report.nodeid, "msg": str(report.longrepr)[-300:]})
+
+
+def pytest_sessionfinish(session, exitstatus):
+    _DATA["exitstatus"] = int(exitstatus)
+    with open(os.path.join(_OUT, "result.json"), "w", encoding="utf-8") as fh:
+        json.dump(_DATA, fh)
+'''
+
+
+def write_runner_files(out_dir):
+    write_lf(out_dir / "run.sh", RUN_SH)
+    write_lf(out_dir / "sandbox_plugin.py", SANDBOX_PLUGIN)
 
 
 class SandboxError(Exception):
@@ -238,6 +288,7 @@ class SandboxResult:
     seconds: float
     output_tail: str = ""
     executed: dict = field(default_factory=dict)   # path relative to the tree -> executed line numbers
+    result: dict = field(default_factory=dict)     # pytest recorder output (cov mode): tests, collect_errors
 
 
 def classify(rc: Optional[int], timed_out: bool = False) -> str:
@@ -271,7 +322,7 @@ def run_sandbox(tag: str, src_dir: Path, mode: str, command: Optional[str] = Non
         raise ValueError(f"mode must be cmd or cov, got {mode!r}")
     out = SANDBOX_DIR / "runs" / uuid.uuid4().hex[:12]
     out.mkdir(parents=True)
-    write_lf(out / "run.sh", RUN_SH)
+    write_runner_files(out)
     if mode == "cmd":
         write_lf(out / "cmd.sh", command or "true\n")
     else:
@@ -299,7 +350,14 @@ def run_sandbox(tag: str, src_dir: Path, mode: str, command: Optional[str] = Non
             executed = parse_coverage(cov.read_text(encoding="utf-8"))
         except (ValueError, TypeError):
             executed = {}
-    return SandboxResult(classify(rc), rc, secs, tail, executed)
+    result = {}
+    res_file = out / "result.json"
+    if mode == "cov" and res_file.exists():
+        try:
+            result = json.loads(res_file.read_text(encoding="utf-8"))
+        except ValueError:
+            result = {}
+    return SandboxResult(classify(rc), rc, secs, tail, executed, result)
 
 
 # ---------------------------------------------------------------- validation CLI

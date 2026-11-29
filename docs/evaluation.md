@@ -156,3 +156,25 @@ interval wherever its bootstrap band has zero width.
   socket.gethostbyname('httpbin.org') and talks to the real host, so it cannot run offline: with the network off both
   trees fail at that line, and with the network on the same image reproduces Phase 2 (buggy: assert 2 == 1, fixed:
   passes). `check` reports it as SKIP (src/sandbox.py NETWORK_GROUND_TRUTH). Repro runs stay offline.
+
+## Sandbox verdict (added 2026-11-29, before any dev-set run)
+- Applies to a pytest repro written by a model that is none of the reviewer, critic or judge, run on the tree the
+  reviewer saw (buggy commit for positive runs, fixed commit for negative runs). The repro writer gets only what the
+  reviewer got (diff plus enclosing function) and the finding; never the fixed commit, BugsInPy's tests or labels.
+- Values: 1.0 = a test fails, the failure matches expected_failure, and the flagged statement executed. 0.0 = every
+  test passes, the repro contains an assertion, and the flagged statement executed (the veto). Unavailable otherwise.
+  This adds two conditions to docs/signals.md (coverage on 1.0, an assertion on 0.0); both only make a verdict
+  harder to reach.
+- Matching: an exception name (KeyError, requests.TooManyRedirects -> TooManyRedirects) must equal the type of the
+  first failing exception and the traceback must pass through the flagged file. Any other expected_failure is a
+  behaviour claim and needs an assertion-style failure (AssertionError, or pytest's Failed, which is DID NOT RAISE).
+  A null expected_failure is unavailable and costs no LLM call.
+- Flagged statement: the innermost statement containing the flagged line (a compound statement owns only its header
+  lines), else the next statement within 3 lines. Executed means coverage lists that statement's first line.
+- Collection or setup errors, timeouts, a failure of the wrong type, a failure outside the flagged file, a skipped
+  test and an unexecuted flagged statement are all unavailable, never 0.0.
+- The pytest outcome comes from a recorder plugin (src/sandbox.py SANDBOX_PLUGIN): exception type, traceback files
+  and per-test outcomes, not parsed text.
+- Known weakness, reported rather than hidden: a repro written from a wrong claim can encode the same misconception
+  and verify a false finding. Pilot and dev reports include the share of sandbox_verified = 1.0 among findings the
+  judge labels false, and the share of 0.0 among true ones (a true finding wrongly vetoed).

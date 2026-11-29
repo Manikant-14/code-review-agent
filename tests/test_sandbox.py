@@ -213,7 +213,7 @@ def run_script(tmp_path, mode, repro=None, command=None, limit=30):
     out.mkdir(exist_ok=True)
     (src / "pkg" / "__init__.py").write_text("", encoding="utf-8")
     (src / "pkg" / "m.py").write_text("def f(x):\n    if x:\n        return 1\n    return 2\n", encoding="utf-8")
-    (out / "run.sh").write_text(sb.RUN_SH, encoding="utf-8", newline="\n")
+    sb.write_runner_files(out)
     if repro is not None:
         (src / sb.REPRO_FILE).write_text(repro, encoding="utf-8")
     if command is not None:
