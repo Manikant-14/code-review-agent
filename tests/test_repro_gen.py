@@ -138,3 +138,60 @@ def test_py37_incompatible_code_is_repaired_before_any_run(monkeypatch, tmp_path
     walrus = "from pkg.m import parse\n\n\ndef test_repro():\n    if (n := 1):\n        parse('abc')\n"
     out, fake = gen(monkeypatch, tmp_path, [walrus, GOOD], py_minor="3.7")
     assert (out.verdict.value, out.attempts) == (1.0, 2) and "python 3.7" in fake.prompts[1]
+
+
+# ---- pilot findings (2026-11-29): inverted expectations and repro that never reach the flagged line
+
+INVERTED = "import pytest\nfrom pkg.m import parse\n\n\ndef test_repro():\n    with pytest.raises(IndexError):\n        parse('abc')\n"
+PASSES_ELSEWHERE = "from pkg.m import total\n\n\ndef test_repro():\n    assert total([1, 2]) >= 0\n"
+CRASHES_FIRST = "from pkg.m import parse\n\n\ndef test_repro():\n    len(5)\n    parse('abc')\n"
+
+
+@pytest.mark.parametrize("code,expected,want", [
+    (INVERTED, "IndexError", True),
+    ("import pytest\n\n\ndef test_repro():\n    with pytest.raises((IndexError, KeyError)):\n        f()\n", "IndexError", True),
+    ("import pytest, requests\n\n\ndef test_repro():\n    with pytest.raises(requests.TooManyRedirects):\n        f()\n",
+     "requests.TooManyRedirects", True),
+    (INVERTED, "returns the wrong value", False),                      # a behaviour claim: raises() may be right
+    ("import pytest\n\n\ndef test_repro():\n    with pytest.raises(ValueError):\n        f()\n", "IndexError", False),
+    (GOOD, "IndexError", False),
+    ("def (:", "IndexError", False),
+])
+def test_expects_the_bug(code, expected, want):
+    assert rg.expects_the_bug(code, expected) is want
+
+
+def test_inverted_test_is_repaired_without_running_it(monkeypatch, tmp_path):
+    out, fake = gen(monkeypatch, tmp_path, [INVERTED, INVERTED], docker=never_docker)
+    assert (out.verdict.reason, out.attempts, out.code) == ("invalid_code", 2, "")
+    assert "pytest.raises" in fake.prompts[1] and "passes when the bug is present" in fake.prompts[1]
+
+
+@pytest.mark.skipif(not CAN_RUN, reason="needs bash and coverage (skipped on Windows)")
+def test_inverted_test_then_a_good_one(monkeypatch, tmp_path):
+    out, fake = gen(monkeypatch, tmp_path, [INVERTED, GOOD])
+    assert (out.verdict.value, out.attempts) == (1.0, 2)
+
+
+@pytest.mark.skipif(not CAN_RUN, reason="needs bash and coverage (skipped on Windows)")
+def test_line_never_reached_is_repaired_with_the_note(monkeypatch, tmp_path):
+    out, fake = gen(monkeypatch, tmp_path, [PASSES_ELSEWHERE, GOOD])
+    assert (out.verdict.value, out.attempts) == (1.0, 2)
+    assert "never executed" in fake.prompts[1] and "pkg/m.py line 3" in fake.prompts[1]
+
+
+@pytest.mark.skipif(not CAN_RUN, reason="needs bash and coverage (skipped on Windows)")
+def test_crash_before_the_line_is_repaired_with_the_traceback(monkeypatch, tmp_path):
+    out, fake = gen(monkeypatch, tmp_path, [CRASHES_FIRST, GOOD])
+    assert (out.verdict.value, out.attempts) == (1.0, 2)
+    assert "TypeError" in fake.prompts[1] and "failed before the code at pkg/m.py line 3 ran" in fake.prompts[1]
+
+
+@pytest.mark.skipif(not CAN_RUN, reason="needs bash and coverage (skipped on Windows)")
+def test_attempts_never_exceed_the_cap_even_if_the_line_is_never_reached(monkeypatch, tmp_path):
+    out, fake = gen(monkeypatch, tmp_path, [PASSES_ELSEWHERE, PASSES_ELSEWHERE, GOOD])
+    assert (out.verdict.reason, out.attempts, len(fake.prompts)) == ("line_not_covered", 2, 2)
+
+
+def test_prompt_version_changed_so_old_records_are_not_mixed_in():
+    assert rg.PROMPT_VERSION == "repro-v2" and "do NOT wrap the call in pytest.raises" in rg.SYSTEM

@@ -195,3 +195,19 @@ interval wherever its bootstrap band has zero width.
   generator; that run never influences a verdict and does not exist at review time.
 - Reported for every model: true findings verified 1.0 (yield), false findings verified 1.0 (false verification),
   true findings vetoed 0.0, and for verified true findings how many pass on the fixed tree.
+
+### Deviation 2026-11-29: repro-v2 (made after the repro-v1 pilot bake-off, before any dev-set run)
+- What the v1 pilot showed (data/signals/sandbox_*.jsonl, kept): for both writers 7 of 16 executable findings ended
+  line_not_covered; in the thefuck cases the stored detail is a TypeError raised before the flagged line (the repro
+  called the code with a newer signature than the commit has). One true finding (httpie-3) was vetoed by a repro that
+  wrapped the call in pytest.raises for the very exception the bug causes, so it passed on the buggy tree and failed
+  on the fixed one. One true finding (httpie-4) was verified by a repro that also fails on the fixed tree; that is
+  the documented weakness and is not changed.
+- Changes (prompt version repro-v2; v1 records stay in the file and are filtered out by version): (1) the prompt says
+  the expected failure is what the bug causes and must not be wrapped in pytest.raises; (2) a test that wraps the
+  expected exception in pytest.raises is rejected before running and counts as an attempt; (3) a test that never
+  reaches the flagged statement gets the repair attempt too, shown the run output (or a note that the line never
+  ran). Attempts stay capped at 2. Verdict rules are unchanged.
+- Consequence to watch: repairs that make a repro reach the flagged line also make a false verification possible where
+  v1 was shielded by unavailable. The v2 pilot reports false verifications next to the v1 numbers. The writer-model
+  selection rule above is applied to the v2 results of both models.
