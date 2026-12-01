@@ -18,6 +18,7 @@ import argparse
 import json
 import sys
 import time
+from fractions import Fraction
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -112,9 +113,14 @@ def score(signals: dict[str, dict], is_tp: dict) -> dict:
 
 
 def rank_key(model: str, s: dict) -> tuple:
-    bal = s["balanced_accuracy"]
-    return (-(bal if bal is not None else -1), s["true"]["rebut"], s["true"]["none"] + s["false"]["none"],
-            1 if model.startswith("gemini:") else 0)
+    """Exact arithmetic from the counts: two models with the same balanced accuracy must tie, and float noise in the
+    last digit must not decide the pre-registered tie-breaks (it did in the first --compare run, see evaluation.md)."""
+    t, f = s["true"], s["false"]
+    if t["n"] and f["n"]:
+        total = Fraction(t["agree"], t["n"]) + Fraction(f["rebut"], f["n"])
+    else:
+        total = Fraction(-1)
+    return (-total, t["rebut"], t["none"] + f["none"], 1 if model.startswith("gemini:") else 0)
 
 
 def format_score(model: str, s: dict) -> list[str]:

@@ -266,3 +266,28 @@ interval wherever its bootstrap band has zero width.
 - Known weaknesses, kept in the threats to validity: the critic reads the same text as the reviewer, so their errors
   are correlated; gemma-4-26b would share a family with the judge (gemma-4-31b), which could correlate critic and
   label errors; qwen3.8-27b is a preview model whose id may change.
+
+### Critic decision (2026-12-01)
+Pilot bake-off, prompt critic-v1, 18 labeled findings (12 true, 6 false), temperature 0.0:
+- groq:qwen/qwen3.8-27b: true agreed 7, rebutted 4, no verdict 1; false rebutted 5, agreed 1. Balanced accuracy 17/12 / 2
+  = 0.708. Its confidence was 0.95 on 13 of its 17 verdicts (AUROC 0.58, uninformative). One call failed
+  (tornado-4:positive:s0:f0, counted as no verdict).
+- gemini:gemini-3.5-flash-lite: true agreed 9, rebutted 3, no verdict 0; false rebutted 4, agreed 2. Balanced accuracy
+  17/12 / 2 = 0.708. Confidence AUROC 0.34.
+- gemini:gemma-4-26b-a4b-it: returned empty replies (invalid JSON) on several findings, calls took 40 to 756 s, and the
+  script stopped after 3 errors in a row with 14 of 18 findings recorded: true agreed 5, no verdict 7; false rebutted 1,
+  agreed 2, no verdict 3; balanced accuracy 0.292. Not retried: a candidate that cannot run is excluded.
+- Rule outcome: qwen and flash-lite tie exactly on balanced accuracy. Rule 2 (fewer true findings rebutted) gives
+  flash-lite (3 vs 4), and rule 3 agrees (0 vs 1 findings without a verdict); rule 4 is not reached.
+  Frozen: config.MODELS["critic"] = "gemini:gemini-3.5-flash-lite". The "at or below chance" clause does not apply.
+- Script bug, found when reading the results and fixed before freezing (not a definition change): the first
+  `--compare` printed qwen as the rule winner because it compared balanced accuracy as floats, and the two exact ties
+  differ in the last digit (0.7083333333333334 vs 0.7083333333333333), so the tie-breaks were never reached. rank_key
+  now compares exact fractions from the counts (tests added, including this case). The recorded signal files are
+  unchanged; only the ranking code was wrong.
+- Reading it honestly: the winner is decided by one finding (rule 2: 3 vs 4), on 18 findings. The critic rebuts 3 of the
+  12 true findings, which under the gate vetoes any of them that is sandbox-verified (cost measured in the pilot replay).
+  Its confidence is not a usable signal on this sample (AUROC 0.34 for the chosen model, below chance), so the binary
+  verdict stays the only critic input to the gate. The chosen critic is from the same provider and family as the repro
+  writer (gemini-3.1-flash-lite, a different model); tie-break 4 would have preferred qwen but was not reached.
+  Comparison with the reviewer's self-confidence is part of the dev-set report, not decided here.

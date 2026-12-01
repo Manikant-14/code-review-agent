@@ -32,16 +32,32 @@ def test_score_balanced_accuracy_and_no_verdict_counts_wrong():
     assert s["auroc_confidence"] == 1.0
 
 
+def counts(t_agree, t_rebut, t_none, f_rebut, f_agree, f_none, t_n=12, f_n=6):
+    return {"true": {"n": t_n, "agree": t_agree, "rebut": t_rebut, "none": t_none},
+            "false": {"n": f_n, "agree": f_agree, "rebut": f_rebut, "none": f_none}, "auroc_confidence": None}
+
+
 def test_rank_key_order_and_tie_breaks():
-    base = {"true": {"n": 4, "agree": 3, "rebut": 1, "none": 0}, "false": {"n": 4, "agree": 1, "rebut": 3, "none": 0},
-            "balanced_accuracy": 0.75, "auroc_confidence": None}
-    better = {**base, "balanced_accuracy": 0.8}
-    assert cb.rank_key(M2, better) < cb.rank_key(M1, base)                       # accuracy first
-    fewer_rebuts = {**base, "true": {"n": 4, "agree": 4, "rebut": 0, "none": 0}}
-    assert cb.rank_key(M2, fewer_rebuts) < cb.rank_key(M1, base)                 # then fewer true rebutted
-    assert cb.rank_key(M1, base) < cb.rank_key(M2, base)                         # last: not the gemini family
-    assert cb.rank_key("gemini:gemini-3.5-flash-lite", {**base, "true": {"n": 4, "agree": 3, "rebut": 0, "none": 1}}) \
-        > cb.rank_key("gemini:x", {**base, "true": {"n": 4, "agree": 4, "rebut": 0, "none": 0}})
+    base = counts(7, 4, 1, 5, 1, 0)
+    assert cb.rank_key(M2, counts(8, 4, 0, 5, 1, 0)) < cb.rank_key(M1, base)           # accuracy first
+    # same accuracy, different second-rule values: fewer true findings rebutted wins
+    assert cb.rank_key(M2, counts(9, 3, 0, 4, 2, 0)) < cb.rank_key(M1, base)
+    # same accuracy and same true rebutted: fewer findings without a verdict wins
+    assert cb.rank_key(M1, base) < cb.rank_key(M1, counts(7, 4, 1, 5, 0, 1))
+    # last: the non-gemini provider wins an otherwise equal tie
+    assert cb.rank_key(M1, base) < cb.rank_key(M2, base)
+
+
+def test_rank_key_exact_tie_is_not_decided_by_float_noise():
+    # the first real --compare: both are exactly 17/12, but 7/12 + 5/6 and 9/12 + 4/6 differ in the last float digit
+    qwen, lite = counts(7, 4, 1, 5, 1, 0), counts(9, 3, 0, 4, 2, 0)
+    assert (7 / 12 + 5 / 6) / 2 != (9 / 12 + 4 / 6) / 2
+    assert cb.rank_key("groq:qwen/qwen3.8-27b", qwen)[0] == cb.rank_key("gemini:gemini-3.5-flash-lite", lite)[0]
+    assert cb.rank_key("gemini:gemini-3.5-flash-lite", lite) < cb.rank_key("groq:qwen/qwen3.8-27b", qwen)
+
+
+def test_rank_key_without_both_classes_ranks_last():
+    assert cb.rank_key(M1, counts(0, 0, 0, 0, 0, 0, t_n=0, f_n=0)) > cb.rank_key(M2, counts(1, 11, 0, 0, 6, 0))
 
 
 def test_replay_resumes_stops_on_errors_and_quota(tmp_path, monkeypatch):
