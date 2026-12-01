@@ -262,3 +262,42 @@ unavailable for all 18 findings. Exploratory counts on changed lines: ruff defau
 positive and once in the negative run), F,E9,B 0. The rule set is unchanged. Consequence: on this benchmark only
 sandbox_verified > 0 can unlock an auto-post (gate rule no_non_llm_support), so step 2 sets auto-post recall.
 Next: Phase 4 step 2, sandbox node (decide the per-project Docker image strategy first).
+
+## CURRENT STATE 2026-12-01 (read this first; supersedes CURRENT STATE 2026-11-22 and the UPDATE sections where they conflict)
+
+### Phase 4 progress
+- Step 1, static node: DONE (2b64a2b, 27a2151). src/static_analysis.py, ruff --isolated --select F,E9, +/-3 lines. On the
+  pilot static_overlap is unavailable for all 18 findings, so only sandbox_verified can unlock an auto-post here.
+- Step 2, sandbox: DONE.
+  - Environments, src/sandbox.py: one content-addressed Docker image per distinct bug environment (6 for the 51 dev
+    cases; 5 built so far, the last thefuck one builds on first use), offline runs (--network none, 30 s), coverage,
+    a pytest recorder plugin (c62b6d0, 922509f, c619e7a). Selftest: python -m src.repro selftest [--case httpie-2].
+  - Verdict rules, src/repro.py (342e0f9) plus the mock_artifact guard (1c05544). Pre-registered in evaluation.md.
+  - Generator, src/repro_gen.py, prompt repro-v2, at most 2 attempts (019514d, d2f52a2). Bake-off:
+    python -m benchmark.sandbox_bakeoff data\runs\pilot.jsonl --oracle [--model ...] [--report-only]
+  - Node adapter, src/nodes.py sandbox_node (1c05544). Failures leave a finding unavailable and go to state errors.
+- Writer FROZEN: gemini:gemini-3.1-flash-lite (config.MODELS["repro"]), by the rule fixed in advance on the repro-v2
+  pilot (evaluation.md "Repro writer decision"). Pilot v2, 18 findings (12 true, 6 false), 3.1: true verified 4 (3 pass
+  on the fixed tree), vetoed 1, unavailable 7; false verified 0, vetoed 2, unavailable 4. The sandbox signal is sparse:
+  4 of 12 true findings still never reach the flagged line after the repair attempt. httpie-4's BugsInPy test needs the
+  internet (NETWORK_GROUND_TRUTH), so its environment was validated online instead.
+- This laptop: ruff 0.17.2, Docker 29.9.2 (Docker Desktop must be running), LangGraph 1.2.17 runs (ormsgpack ok).
+  Images are about 1.5 GB each on disk (about 390 MB of content, shared base). data\sandbox\runs grows; cleanup is to
+  be added with the graph. Tests: 272 passed, 18 skipped on Windows (the skips need bash).
+- Lessons that are now rules: generate every pasted block from the tested files and test the extracted text; patcher
+  payloads are raw strings; git archive is forced to LF (core.autocrlf bit once); stdin scripts need an explicit
+  load_dotenv(".env") and must keep a reference to genai.Client; a Docker daemon that is down is reported as such.
+
+### Left in Phase 4, in order
+1. Self-critique node: strongest-counterargument prompt, binary verdict (self_critique_agree 1.0 or 0.0), confidence
+   and rebuttal logged. Choose the model on the pilot with the real prompt by a rule pre-registered before running.
+   Candidates: groq:qwen/qwen3.8-27b, gemini:gemma-4-26b-a4b-it (judge's family), gemini:gemini-3.5-flash-lite. It must
+   differ from the reviewer, judge and repro writer. Freeze MODELS["critic"] (None until then). Phase 3 had the
+   diff-only critic at chance level, so expect weak results; Phase 5 ablations decide its weight.
+2. Graph and persistence: ingestion, static, review, sandbox, critic, gate, decision (LangGraph); persist every signal
+   and version tag to JSONL so gate.py can be replayed offline; end-to-end tests with fakes; sandbox run cleanup.
+3. Pilot end-to-end replay on the saved reviewer output (no reviewer quota), gate replay from stored signals, real
+   operating numbers from the eval harness (screening only, n is tiny).
+4. Close: confirm the two open items above (build_cases.py pure-insertion locations for thefuck-10, thefuck-24,
+   thefuck-28, httpie-5; the fix-flag rate decision), rewrite this section, last check of evaluation.md.
+Held-out test projects (for example tqdm, black, PySnooper) stay untouched until Phase 5 and are evaluated once.
