@@ -76,9 +76,9 @@ PROVIDERS = {
 # Critic stays None on purpose: no tested model was reliable with diff-only context, so it is
 # decided in Phase 4 on the pilot with the real critic prompt.
 # Repro writer (Phase 4 step 2b): a fourth role, also distinct from the others. Exact id, no -latest or preview alias.
-# The pilot bake-off compares it with gemini:gemini-3.1-flash-lite; the choice is frozen before any dev-set run.
+# FROZEN 2026-12-01 by the pre-registered bake-off rule on repro-v2 (docs/evaluation.md "Repro writer decision").
 MODELS = {"reviewer": "groq:openai/gpt-oss-120b", "critic": None, "judge": "gemini:gemma-4-31b-it",
-          "repro": "gemini:gemini-3.5-flash-lite"}
+          "repro": "gemini:gemini-3.1-flash-lite"}
 TEMPERATURES = {"reviewer": 0.2, "critic": 0.0, "judge": 0.0, "repro": 0.0}
 # Requests per minute per model id (see AI Studio > Rate Limit); DEFAULT_RPM if not listed.
 # Groq free tier is limited by tokens per minute (8K), not requests: 3 RPM leaves headroom.

@@ -214,3 +214,21 @@ def test_plugin_records_type_and_traceback_files(tmp_path):
     assert rec["exc_type"] == "IndexError" and rec["outcome"] == "failed"
     assert any(f[0].endswith("pkg/m.py") for f in rec["frames"])
     assert run.executed["pkg/m.py"] and v.value == 1.0
+
+
+# ---- pilot finding (2026-12-01): a TypeError caused by the test's own Mock must not verify a finding
+
+@pytest.mark.parametrize("msg,blocked", [
+    ("'Mock' object is not iterable", True), ("'MagicMock' object is not subscriptable", True),
+    ("'Mock' object has no attribute 'x'", True), ("'AsyncMock' object is not callable", True),
+    ("'NoneType' object is not iterable", False), ("list index out of range", False),
+])
+def test_judge_rejects_exceptions_caused_by_the_tests_own_mock(msg, blocked):
+    t = {**fail("TypeError"), "exc_msg": msg}
+    v = judge("TypeError", run_of([t]))
+    assert (v.value, v.reason) == ((None, "mock_artifact") if blocked else (1.0, "matched"))
+
+
+def test_mock_guard_does_not_touch_behaviour_claims():
+    t = {**fail("AssertionError", (("/src/t.py", 5),)), "exc_msg": "assert <Mock id='1'> == 2"}
+    assert judge("returns two", run_of([t])).value == 1.0

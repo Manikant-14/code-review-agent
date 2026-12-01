@@ -30,6 +30,7 @@ from src import config, sandbox
 EXC_RE = re.compile(r"^(?:[A-Za-z_]\w*\.)*[A-Z]\w*$")   # KeyError, StopIteration, requests.TooManyRedirects; no spaces
 ASSERT_TYPES = frozenset({"AssertionError", "Failed"})
 NEXT_STATEMENT_GAP = 3
+MOCK_ARTIFACT = re.compile(r"'(?:Magic|Async|NonCallable)?Mock' object")   # the test's own mock caused the failure
 
 
 @dataclass
@@ -130,6 +131,8 @@ def judge_repro(finding_file: str, finding_line: int, expected_failure: Optional
                 return Verdict(None, "wrong_failure_type", f"expected {exc}, got {typ}")
             if not any(_same_file(fr[0], finding_file) for fr in first.get("frames", [])):
                 return Verdict(None, "failure_outside_project", f"{typ} was raised outside {finding_file}")
+            if MOCK_ARTIFACT.search(first.get("exc_msg", "")):
+                return Verdict(None, "mock_artifact", f"{typ} came from a mock the test built: {first.get('exc_msg', '')[:100]}")
         elif typ not in ASSERT_TYPES:
             return Verdict(None, "wrong_failure_type", f"expected an assertion-style failure, got {typ}")
         return Verdict(1.0, "matched", f"{typ}: {first.get('exc_msg', '')[:120]}")

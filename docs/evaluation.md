@@ -211,3 +211,23 @@ interval wherever its bootstrap band has zero width.
 - Consequence to watch: repairs that make a repro reach the flagged line also make a false verification possible where
   v1 was shielded by unavailable. The v2 pilot reports false verifications next to the v1 numbers. The writer-model
   selection rule above is applied to the v2 results of both models.
+
+### Repro writer decision (2026-12-01, after the repro-v2 pilot bake-off, before any dev-set run)
+- Pilot v2, 18 findings (12 true, 6 false). gemini-3.5-flash-lite: true findings verified 3 (all 3 pass on the fixed
+  tree), vetoed 1, unavailable 8; false findings verified 1, vetoed 2, unavailable 3. gemini-3.1-flash-lite: true
+  verified 4 (3 pass on the fixed tree), vetoed 1, unavailable 7; false verified 0, vetoed 2, unavailable 4.
+- The rule fixed in advance (fewer false verifications; on a tie, more true findings verified) selects
+  gemini:gemini-3.1-flash-lite. config.MODELS["repro"] is set to it and is frozen for the dev pass.
+- Caveats, not hidden: one finding separates the models on the deciding criterion, and with 6 false findings a true
+  false-verification rate of roughly 40% is still consistent with 0 observed. In v1 the order of yield was the other
+  way round. The single false verification (3.5, tornado-1 negative run) was a TypeError "'Mock' object is not
+  iterable" raised inside project code because the test passed a Mock: a scaffolding artifact, handled by the
+  deviation below. Both writers leave 4 of 12 true findings unavailable because the repro never reaches the flagged
+  line even after the repair attempt, so the sandbox signal is sparse; that is reported as a result, not tuned away.
+  The slowest 3.1 finding took 508 s (two attempts), a latency risk for the dev pass; wall time is reported there.
+
+### Deviation 2026-12-01: mock_artifact (verdict rule, before any dev-set run)
+- For an exception claim, a failure whose message names a Mock object ("'Mock' object ...", also MagicMock,
+  AsyncMock, NonCallableMock) is unavailable with reason mock_artifact: the exception was caused by the test's own
+  mock, not by the code under review. Behaviour claims are unchanged. The v2 pilot numbers above were produced before
+  this guard; under it the 3.5 false verification would have been unavailable.
