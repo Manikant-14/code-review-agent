@@ -231,3 +231,38 @@ interval wherever its bootstrap band has zero width.
   AsyncMock, NonCallableMock) is unavailable with reason mock_artifact: the exception was caused by the test's own
   mock, not by the code under review. Behaviour claims are unchanged. The v2 pilot numbers above were produced before
   this guard; under it the 3.5 false verification would have been unavailable.
+
+## Self-critique (added 2026-12-01, before any critic run)
+- Role: a second model tries to refute each finding. Input: exactly what the reviewer saw (annotated diff plus
+  enclosing function) and one claimed defect (file, line, claim, expected failure). The critic never sees the
+  reviewer's self_confidence, severity or category, the sandbox result, or any label, so its verdict is independent of
+  the other signals. Prompt version critic-v1, temperature 0.0, one call per finding, JSON reply
+  {rebuttal, verdict, confidence}. The prompt is the same for every candidate and is not tuned on the pilot labels;
+  changing it after results are seen is logged here as a deviation.
+- Verdict rules: self_critique_agree = 1.0 for verdict "agree" (no concrete rebuttal); 0.0 for "rebut" with a
+  non-empty rebuttal (at least 10 characters); unavailable (never a guess) for a "rebut" without a rebuttal, an
+  unparseable reply or a failed call. The critic's own confidence and rebuttal text are logged on the finding and
+  used only as features and as the critic-only baseline; the gate formula uses the binary verdict.
+- Model choice (fourth distinct role: it must differ from the reviewer, judge and repro writer). Candidates, fixed now:
+  groq:qwen/qwen3.8-27b, gemini:gemma-4-26b-a4b-it, gemini:gemini-3.5-flash-lite. Run on the same pilot findings that
+  have a label (judge prompt j2, plus the location and negative-run rules). Selection rule, fixed before any run:
+  (1) highest balanced accuracy = mean of [share of true findings agreed] and [share of false findings rebutted],
+  a finding with no verdict counting as wrong; (2) tie: fewer true findings rebutted; (3) tie: fewer findings without
+  a verdict; (4) tie: the candidate whose provider differs from the judge's and the repro writer's (not gemini).
+  A candidate that cannot be run (unknown model id, quota) is excluded and the reason logged. The winner is frozen
+  in config.MODELS["critic"] before any dev-set run. If the best balanced accuracy is at or below 0.5 (chance), the
+  winner is frozen anyway and the critic is reported as no better than chance; Phase 5 ablations set its weight.
+- What the pilot can and cannot show, stated in advance. With weights 0.5 sandbox / 0.3 critic renormalised, a finding
+  whose only available signal besides the critic is sandbox_verified = 1.0 scores 1.0 on "agree" and 0.625 on "rebut",
+  below the lowest auto-post threshold (0.65): a rebuttal acts as a veto on a sandbox-verified finding. When the
+  sandbox signal is unavailable and static_overlap is too, the gate escalates whatever the critic says. The critic
+  therefore only changes outcomes on the few findings with a non-LLM signal, and a pilot of 18 findings cannot show
+  that it improves precision. It can show whether the critic wrongly vetoes true findings (recall cost) and whether
+  it rebuts false ones. Both are reported with the counts, not only the shares; one finding moves a share by 8 to 17
+  points. The pending hand-labels do not change the rule: it is applied to the labels above.
+- Reported for the chosen critic on the dev pass: balanced accuracy, true findings rebutted, false findings agreed,
+  findings without a verdict, and the critic's confidence as a baseline (AUROC, Brier skill, ECE) next to the
+  reviewer's self-confidence.
+- Known weaknesses, kept in the threats to validity: the critic reads the same text as the reviewer, so their errors
+  are correlated; gemma-4-26b would share a family with the judge (gemma-4-31b), which could correlate critic and
+  label errors; qwen3.8-27b is a preview model whose id may change.

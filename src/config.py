@@ -82,8 +82,11 @@ MODELS = {"reviewer": "groq:openai/gpt-oss-120b", "critic": None, "judge": "gemi
 TEMPERATURES = {"reviewer": 0.2, "critic": 0.0, "judge": 0.0, "repro": 0.0}
 # Requests per minute per model id (see AI Studio > Rate Limit); DEFAULT_RPM if not listed.
 # Groq free tier is limited by tokens per minute (8K), not requests: 3 RPM leaves headroom.
+# Critic candidates (Phase 4 step 3): Groq's 8K tokens/min on qwen and Gemma 26B's 16K tokens/min bind before the
+# request limits, because a critic prompt is the reviewer's input (up to ~4K tokens) plus the finding.
 RPM_LIMITS = {"groq:openai/gpt-oss-120b": 3, "gemini:gemma-4-31b-it": 6,
-              "gemini:gemini-3.5-flash-lite": 10, "gemini:gemini-3.1-flash-lite": 10}
+              "gemini:gemini-3.5-flash-lite": 10, "gemini:gemini-3.1-flash-lite": 10,
+              "groq:qwen/qwen3.8-27b": 2, "gemini:gemma-4-26b-a4b-it": 3}
 DEFAULT_RPM = 4
 
 # Repro generation: a second attempt only after invalid or non-collecting code; how much error output it is shown.
