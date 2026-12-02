@@ -363,6 +363,39 @@ def run_sandbox(tag: str, src_dir: Path, mode: str, command: Optional[str] = Non
     return SandboxResult(classify(rc), rc, secs, tail, executed, result)
 
 
+# ---------------------------------------------------------------- cleanup
+
+def _is_run_dir(p: Path) -> bool:
+    return p.is_dir() and len(p.name) == 12 and all(c in "0123456789abcdef" for c in p.name)
+
+
+def _tree_size(p: Path) -> int:
+    return sum(f.stat().st_size for f in p.rglob("*") if f.is_file())
+
+
+def cleanup_runs(older_than_hours: float = 24.0, now: Optional[float] = None,
+                 root: Optional[Path] = None) -> tuple[int, int]:
+    """Delete finished sandbox run directories (log, coverage, results) older than the cutoff; returns (count, bytes).
+
+    Only direct children of <sandbox>/runs named like a run id (12 hex characters) are touched. Images, environment
+    specs, build contexts and extracted trees are left alone. A directory that cannot be removed (a file still open
+    on Windows) is skipped and not counted."""
+    runs = root if root is not None else SANDBOX_DIR / "runs"
+    if not runs.is_dir():
+        return 0, 0
+    cutoff = (now if now is not None else time.time()) - older_than_hours * 3600
+    removed = freed = 0
+    for d in sorted(runs.iterdir()):
+        if not _is_run_dir(d) or d.stat().st_mtime > cutoff:
+            continue
+        size = _tree_size(d)
+        shutil.rmtree(d, ignore_errors=True)
+        if not d.exists():
+            removed += 1
+            freed += size
+    return removed, freed
+
+
 # ---------------------------------------------------------------- validation CLI
 
 def module_name(path: str) -> str:
@@ -416,6 +449,11 @@ def verdict_for(r: dict) -> str:
 
 
 def main(argv: list[str]) -> int:
+    if argv and argv[0] == "cleanup":
+        hours = float(argv[1]) if len(argv) > 1 else 24.0
+        n, freed = cleanup_runs(hours)
+        print(f"removed {n} run directories older than {hours:g} h, freed {freed / 1e6:.1f} MB")
+        return 0
     if len(argv) < 2 or argv[0] != "check":
         print(__doc__)
         return 2
