@@ -291,3 +291,22 @@ Pilot bake-off, prompt critic-v1, 18 labeled findings (12 true, 6 false), temper
   verdict stays the only critic input to the gate. The chosen critic is from the same provider and family as the repro
   writer (gemini-3.1-flash-lite, a different model); tie-break 4 would have preferred qwen but was not reached.
   Comparison with the reviewer's self-confidence is part of the dev-set report, not decided here.
+
+## Pilot end-to-end replay (added 2026-12-02, before the replay)
+- What runs: the saved pilot reviewer findings (no reviewer call) through the real pipeline (src/pipeline.py: ingest,
+  review, static, sandbox, critic, gate, persist), written to data/pipeline/pilot-<mode>.jsonl with the version tags and
+  the gate configuration hash on every record. Cached mode fills the sandbox and critic signals from the stored
+  bake-off results of the frozen models and prompt versions (repro-v2 with gemini-3.1-flash-lite, critic-v1 with
+  gemini-3.5-flash-lite); live mode runs the real sandbox and critic nodes on selected runs. Cached mode tests the wiring,
+  the persistence and the gate on real data; live mode tests the integration of the real nodes on a few runs.
+- The gate is the frozen one: weights, thresholds and the security floor as in src/config.py, nothing tuned on the pilot.
+  Whatever the replay shows is reported as it is; a surprising result is a finding to state, not a reason to change the
+  gate before the dev-set run. A change to any gate parameter after this point is logged here as a deviation first.
+- Reported: auto-post and escalate counts by label (true, false), the reasons, the share of sandbox_verified = 1.0 among
+  false findings and of 0.0 among true ones, the critic veto cost (true findings verified by the sandbox that the critic
+  rebuts) and the critic catch (false findings verified by the sandbox that the critic rebuts), then the standard metrics
+  with intervals from benchmark.evaluate (--policy decisions), next to the self-confidence threshold baseline.
+- Status of a replayed run: error when ingest or review failed, incomplete when a stage hit a stop condition (daily quota,
+  Docker unreachable); both are skipped by the evaluation harness and listed, never counted as zero findings.
+- What it cannot show: 18 findings and 10 bugs are a sanity screen. No claim about the gate beating the baseline is made
+  from the pilot; that comparison is the dev-set report.

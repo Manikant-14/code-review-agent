@@ -49,6 +49,10 @@ class Deps:
     docker: Optional[Callable] = None
     sink: Optional[Callable[[dict], None]] = None         # receives the run record
     static: bool = True
+    # A ready-made node for the stage (state -> partial state) replaces the default one built from the provider. The
+    # benchmark replay uses it to fill the signals from stored bake-off results instead of calling a model.
+    sandbox_node: Optional[Callable[[ReviewState], dict]] = None
+    critic_node: Optional[Callable[[ReviewState], dict]] = None
 
 
 # ---------------------------------------------------------------- version tags and gate configuration
@@ -133,9 +137,13 @@ def build_graph(deps: Deps):
     after_review: list[tuple[str, Callable]] = []
     if deps.static:
         after_review.append(("static", static_analysis.static_node))
-    if deps.env_provider is not None:
+    if deps.sandbox_node is not None:
+        after_review.append(("sandbox", deps.sandbox_node))
+    elif deps.env_provider is not None:
         after_review.append(("sandbox", partial(nodes.sandbox_node, provider=deps.env_provider, docker=deps.docker)))
-    if deps.critic_text is not None:
+    if deps.critic_node is not None:
+        after_review.append(("critic", deps.critic_node))
+    elif deps.critic_text is not None:
         after_review.append(("critic", partial(critic.critic_node, provider=deps.critic_text)))
     after_review.append(("gate", _gate_node))
     stages = [name for name, _ in after_review]
