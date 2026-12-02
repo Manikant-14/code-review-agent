@@ -301,3 +301,37 @@ Next: Phase 4 step 2, sandbox node (decide the per-project Docker image strategy
 4. Close: confirm the two open items above (build_cases.py pure-insertion locations for thefuck-10, thefuck-24,
    thefuck-28, httpie-5; the fix-flag rate decision), rewrite this section, last check of evaluation.md.
 Held-out test projects (for example tqdm, black, PySnooper) stay untouched until Phase 5 and are evaluated once.
+
+## CURRENT STATE 2026-12-02 (read this first; supersedes CURRENT STATE 2026-12-01)
+
+### Phase 4 CLOSED
+- Steps 1-2 as in the 2026-12-01 section (static node; sandbox; repro writer frozen: gemini:gemini-3.1-flash-lite, repro-v2).
+- Step 3, critic: DONE (a3f62f8, e60481b). src/critic.py, prompt critic-v1, frozen gemini:gemini-3.5-flash-lite by the rule fixed in
+  advance. It tied exactly with qwen3.8-27b on balanced accuracy (0.708 each) and won on rule 2 (3 versus 4 true findings
+  rebutted). The first --compare printed qwen because it compared floats; rank_key now uses exact fractions (logged in
+  evaluation.md "Critic decision"). Gemma 26B returned empty JSON and was excluded. The critic's confidence is not usable on the
+  pilot (AUROC 0.34); only its binary verdict feeds the gate.
+- Step 4, graph and persistence: DONE (d51de44). src/pipeline.py: LangGraph ingest -> review -> static -> sandbox -> critic -> gate
+  -> persist, everything external injected through Deps; one JSON line per run (signals, decisions, errors, version tags, gate
+  configuration hash); `python -m src.pipeline regate FILE` replays the gate offline; `python -m src.sandbox cleanup [hours]`.
+- Step 5, pilot end-to-end replay: DONE (906ce45). benchmark/pipeline_run.py, cached mode (stored bake-off signals) and live
+  mode (real Docker sandbox and critic). Results and reading are in evaluation.md "Pilot replay result". In one line: 4 auto-posts,
+  all true; escalation 0.78 (goal < 0.40 not met); auto-post recall 0.40; the cause is sandbox yield (4 of 12 true findings
+  verified); the critic changed no decision; no gate parameter was changed.
+- Close checks: the build_cases ground-truth gap is fixed (thefuck-10, thefuck-24, thefuck-28 and httpie-5 carry anchor_only
+  locations; `python -m benchmark.refresh_locations` reports 0 cases would change). Fix-flag rate: negative-run findings stay false
+  positives, the fix-flag rate is reported separately (0.40 [0.17, 0.69] on the pilot), no prompt tuning.
+- Tools: scripts/inventory.py is a read-only inventory of the whole project folder (every file, git status, removal candidates,
+  duplicates); it deletes nothing. Run: python scripts\inventory.py [--docker] [--include-env].
+- Commands: python -m benchmark.pipeline_run data\runs\pilot.jsonl --mode cached | --mode live --only RUN_ID; then
+  python -m benchmark.evaluate data\pipeline\pilot-cached.jsonl --policy decisions --score-key confidence --calibration.
+- Tests: 318 passed, 18 skipped on Windows at 906ce45. The critic, pipeline and replay tests are included.
+
+### Left, in order (Phase 5 plan is pre-registered in evaluation.md)
+1. Manikant: hand-label data/runs/handlabel (14 judged + 4 negative-run findings), then run handlabel agreement and latent.
+2. Project folder clean-up from the inventory report (review the candidates first; data/runs, data/signals, data/pipeline,
+   data/llm_cache and data/llm_log.jsonl are never deleted).
+3. Phase 5: full dev pass (102 reviewer runs, about two days of Groq budget, then judge calls and the live pipeline), ablations by
+   offline replay, calibrator with grouped CV by bug, then generator variants only if the dev pass shows their reasons dominate,
+   then the held-out test projects once.
+4. Phase 6 and 7 as in the plan above.

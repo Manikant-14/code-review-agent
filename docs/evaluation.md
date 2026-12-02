@@ -310,3 +310,54 @@ Pilot bake-off, prompt critic-v1, 18 labeled findings (12 true, 6 false), temper
   Docker unreachable); both are skipped by the evaluation harness and listed, never counted as zero findings.
 - What it cannot show: 18 findings and 10 bugs are a sanity screen. No claim about the gate beating the baseline is made
   from the pilot; that comparison is the dev-set report.
+
+### Pilot replay result (2026-12-02; cached mode, 20 runs, 18 labeled findings: 12 true, 6 false; screening only)
+- Wiring: all 20 runs replayed with no errors. regate from the stored signals reproduced all 18 decisions (0 changed, no gate
+  configuration drift). A live run of httpie-2:positive:s0 through the real Docker sandbox, repro writer and critic ended ok
+  with no stage errors and gave signals and a decision identical to the cached run.
+- Frozen gate: auto-posted 4, all true: precision 1.00 [0.51, 1.00] (Wilson, n = 4); escalation rate 0.78 [0.55, 0.91], so the
+  goal of < 40% is NOT met (positive runs 0.71, negative runs 1.00 [0.51, 1.00]); auto-post recall 0.40 [0.10, 0.70] (Wilson
+  [0.17, 0.69]); false positives auto-posted per negative run 0.00; fix-flag rate 0.40 [0.17, 0.69] (4 of 10 negative runs).
+- Baselines on the same findings: no gate precision 0.67 [0.44, 0.84]. Self-confidence >= 0.85: precision 0.62, escalation
+  0.11, auto-post recall 0.80. >= 0.90: precision 0.86 [0.67, 1.00], escalation 0.61, recall 0.60. >= 0.95: precision 1.00
+  (n = 2), escalation 0.89, recall 0.20. The gate (escalation 0.78, precision 1.00, recall 0.40) lies between the 0.90 and 0.95
+  points: no separation is visible. The baseline threshold was read off the curve after the fact; the gate was not tuned.
+- Why escalation is high: 11 of 18 findings escalate as no_non_llm_support (7 true, 4 false), 3 as sandbox_veto (2 false,
+  correct; 1 true, wrong), 4 pass the gate. static_overlap was unavailable on all 18. The sandbox verified 4 of 12 true findings
+  (33%) and 0 of 6 false ones. Sandbox outcome of the 7 unsupported true findings: line_not_covered 4, no_expected_failure 2,
+  wrong_failure_type 1; of the 4 unsupported false findings: no_assertion 2, wrong_failure_type 1, line_not_covered 1. The
+  wrongly vetoed true finding (httpie-2:positive:s0:f0) ended clean_and_covered: the repro passed and covered the flagged line.
+  The cause is sandbox yield, not the thresholds.
+- Critic: changed no decision on the pilot (it rebutted 0 of the 4 sandbox-verified true findings, and no false finding was
+  verified, so there was nothing to catch). Its confidence is not informative here (AUROC 0.34). The pilot does not decide the
+  critic's value; Phase 5 ablations do.
+- Calibration of the gate confidence (all 18 findings): AUROC 0.76 [0.62, 0.93]; Brier 0.25 against 0.22 for the base-rate
+  predictor (skill -0.13 [-1.49, 0.49]); ECE 0.21 [0.08, 0.40]. The 7 findings at confidence 0.00 include 3 true ones (the critic
+  rebutted and no other signal existed), so the score is an ordering and veto signal, not a probability; the calibrator
+  addresses that in Phase 5.
+- Reading: no false finding is auto-posted and the 4 that are posted are right, at 78% escalation and 0.40 auto-post recall.
+  No gate parameter changed. No claim of beating the self-confidence baseline is made (n = 18).
+
+## Phase 5 plan (pre-registered 2026-12-02, before the dev pass)
+- Frozen for the dev pass: reviewer model and prompt, judge j2, repro-v2 with gemini-3.1-flash-lite, critic-v1 with
+  gemini-3.5-flash-lite, and the gate weights, thresholds and security floor as in src/config.py (the configuration hash is
+  stored on every record). A change to any of them is logged here as a deviation before it affects a result.
+- Order: (1) full dev pass: reviewer on all dev cases (102 runs), judge j2 on the location-matched findings, then the pipeline
+  with the real sandbox and critic nodes (live mode); (2) every ablation by offline replay from the stored signals, no quota;
+  (3) generator variants only after reading step 1 (below); (4) the held-out test projects once, with the configuration frozen
+  after dev.
+- Reported next to the headline metrics (definitions above): the support rate (share of findings with at least one non-LLM
+  signal), the sandbox outcome by reason for true and for false findings, and the critic's veto cost and catch, all as counts.
+- Ablations: drop each signal; with and without the non-LLM-support rule; flat versus severity thresholds; formula versus the
+  calibrator (grouped cross-validation by bug). They are reported, and none replaces the frozen configuration unless a rule for
+  adopting it, naming the metric it must improve and the metric it must not worsen, is written here before that variant is
+  evaluated on dev.
+- Generator variants, named now so that they are not invented after seeing results: (a) the reviewer states an expected_failure
+  for every finding (2 of the 7 unsupported true pilot findings had none); (b) the writer's retry is told which lines the
+  failed test covered when the flagged line was not reached (4 of the 7); (c) more than 2 attempts. Each is a labeled variant
+  (reviewer-v2, repro-v3, attempts) run on the same dev findings with the same metrics and its extra calls counted; the frozen
+  versions stay in every table as the baseline. They are tried only if the dev pass shows these reasons dominate, not on the
+  7 pilot findings.
+- Unchanged from STATUS: hand-audit 30 judge labels; assign categories to the 51 cases; planted security cases for the floor;
+  held-out test projects (tqdm, black, PySnooper) untouched until then and evaluated once. The hand-labelling of the 18 pilot
+  findings is still open (Manikant) and gates the judge-agreement report.
