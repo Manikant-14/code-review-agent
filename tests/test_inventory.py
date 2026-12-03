@@ -230,3 +230,50 @@ def test_duplicate_copies_in_data_are_proposed_but_sandbox_outputs_are_not(messy
 def test_tiny_identical_files_are_not_duplicates(messy):
     entries, *_rest, dups = run_inventory(messy)
     assert all(e.size >= 1024 for g in dups for e in g)          # "{}" files in data/runs and data/signals are ignored
+
+
+def test_dir_rows_are_recursive_and_include_counted_only_and_empty_folders():
+    entries = [inv.Entry("data/work/a/x.py", 100, 0), inv.Entry("data/work/b/y.py", 50, 0), inv.Entry("top.py", 5, 0)]
+    rows = inv.dir_rows(entries, {"data/work/a/.git": (28, 7000)}, ["data/work/empty/", "emptytop/"])
+    got = {p: (n, b, k) for p, n, b, k in rows}
+    assert got["data"] == (30, 7150, "listed") and got["data/work"] == (30, 7150, "listed")
+    assert got["data/work/a"] == (29, 7100, "listed") and got["data/work/b"] == (1, 50, "listed")
+    assert got["data/work/a/.git"] == (28, 7000, "counted_only")
+    assert got["data/work/empty"] == (0, 0, "empty") and got["emptytop"] == (0, 0, "empty")
+    assert "top.py" not in got and [r[0] for r in rows] == sorted(r[0] for r in rows)
+
+
+def test_tree_lines_depth_order_and_cap():
+    rows = [("data", 3, 300, "listed"), ("data/big", 2, 250, "listed"), ("data/small", 1, 50, "listed"),
+            ("data/big/inner", 2, 250, "listed"), ("data/big/.git", 1, 10, "counted_only"), ("src", 1, 10, "listed")]
+    one = inv.tree_lines(rows, depth=1)
+    assert one == ["data/  3 files, 300 B", "src/  1 files, 10 B"]
+    two = inv.tree_lines(rows, depth=2)
+    assert two[1].strip().startswith("big/") and two[2].strip().startswith("small/") and len(two) == 4
+    three = inv.tree_lines(rows, depth=3)
+    assert any("[counted only]" in l for l in three) and any(l.startswith("    inner/") for l in three)
+    capped = inv.tree_lines(rows, depth=2, per_parent=1)
+    assert any("... 1 more folders" in l and "dirs.csv" in l for l in capped)
+
+
+def test_counted_lines_group_repeated_folders():
+    counted = {".git": (637, 700_000), ".venv": (11003, 150_000_000), "data/repos/a/.git": (28, 7_000_000),
+               "data/repos/b/.git": (28, 4_000_000), "data/BugsInPy/.git": (29, 900_000)}
+    lines = inv.counted_lines(counted)
+    assert any("data/repos/*/.git/  2 folders, 56 files" in l for l in lines)
+    assert any(".venv/  11003 files" in l for l in lines) and any("data/BugsInPy/.git/  29 files" in l for l in lines)
+    assert len(lines) == 4
+
+
+@needs_git
+def test_cli_lists_every_folder_and_the_real_footprint(messy, capsys):
+    assert inv.main(["--root", str(messy), "--no-hash", "--tree", "3"]) == 0
+    out = capsys.readouterr().out
+    assert "on disk including the counted-only folders" in out and "FOLDER TREE (depth 3" in out
+    assert "every folder, all depths:" in out
+    rows = (messy / "data" / "inventory" / "dirs.csv").read_text(encoding="utf-8").splitlines()
+    assert rows[0] == "path,files_recursive,bytes_recursive,kind"
+    assert "emptydir,0,0,empty" in rows and any(r.startswith(".venv,") and r.endswith(",counted_only") for r in rows)
+    assert any(r.startswith("data/sandbox/runs/0123456789ab,") for r in rows)
+    assert inv.main(["--root", str(messy), "--no-hash", "--tree", "0"]) == 0
+    assert "FOLDER TREE" not in capsys.readouterr().out

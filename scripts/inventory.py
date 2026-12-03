@@ -5,6 +5,7 @@ could be removed. It deletes and moves NOTHING; the report and two CSV files in 
   python scripts/inventory.py --docker        # also the Docker images and disk use (read-only docker commands)
   python scripts/inventory.py --include-env   # also list every file inside .venv (hundreds of thousands of lines)
   python scripts/inventory.py --no-hash       # skip the duplicate search (reads files; can take a while on data/)
+  python scripts/inventory.py --tree 4        # folder tree on the console down to 4 levels (default 2)
 
 Classes: keep (never proposed), safe (regenerated on demand, delete freely), rebuildable (safe but costs time or a download
 to get back), review (needs a human decision: untracked files, duplicates, backups, empty files, unknown data).
@@ -286,13 +287,72 @@ def _table(rows: list[tuple], headers: tuple) -> list[str]:
     return [fmt(headers), *[fmt(r) for r in rows]]
 
 
+def dir_rows(entries: list[Entry], counted: dict, empty_dirs: list[str]) -> list[tuple]:
+    """Every folder at every depth: (path, files, bytes, kind). Totals are recursive and include the counted-only
+    folders (.git, .venv), so they are the real footprint on disk. kind: listed | counted_only | empty."""
+    stats: dict[str, list] = {}
+
+    def add(path: str, n: int, b: int) -> None:
+        parts = path.split("/")
+        for i in range(1, len(parts) + 1):
+            s = stats.setdefault("/".join(parts[:i]), [0, 0, "listed"])
+            s[0] += n
+            s[1] += b
+
+    for e in entries:
+        if "/" in e.rel:
+            add(e.rel.rsplit("/", 1)[0], 1, e.size)
+    for name, (n, b) in counted.items():
+        add(name, n, b)
+        stats[name][2] = "counted_only"
+    for d in empty_dirs:
+        stats.setdefault(d.rstrip("/"), [0, 0, "empty"])
+    return [(p, s[0], s[1], s[2]) for p, s in sorted(stats.items())]
+
+
+def tree_lines(rows: list[tuple], depth: int = 2, per_parent: int = 25) -> list[str]:
+    children: dict[str, list] = defaultdict(list)
+    for r in rows:
+        children["" if "/" not in r[0] else r[0].rsplit("/", 1)[0]].append(r)
+    out: list[str] = []
+
+    def walk(parent: str, level: int) -> None:
+        kids = sorted(children.get(parent, []), key=lambda r: -r[2])
+        for path, n, b, kind in kids[:per_parent]:
+            tag = "" if kind == "listed" else f"  [{kind.replace('_', ' ')}]"
+            out.append(f"{'  ' * level}{path.rsplit('/', 1)[-1]}/  {n} files, {human(b)}{tag}")
+            if level + 1 < depth:
+                walk(path, level + 1)
+        if len(kids) > per_parent:
+            rest = kids[per_parent:]
+            out.append(f"{'  ' * level}... {len(rest)} more folders, {human(sum(r[2] for r in rest))} (all of them are in dirs.csv)")
+    walk("", 0)
+    return out
+
+
+def counted_lines(counted: dict) -> list[str]:
+    groups: dict[str, list] = defaultdict(list)
+    for name, (n, b) in counted.items():
+        parts = name.split("/")
+        groups["/".join(parts[:-2] + ["*", parts[-1]]) if len(parts) >= 3 else name].append((name, n, b))
+    lines = []
+    for key, items in sorted(groups.items()):
+        if len(items) == 1:
+            name, n, b = items[0]
+            lines.append(f"  not listed (counted only): {name}/  {n} files, {human(b)}")
+        else:
+            lines.append(f"  not listed (counted only): {key}/  {len(items)} folders, {sum(i[1] for i in items)} files, "
+                         f"{human(sum(i[2] for i in items))}")
+    return lines
+
+
 def build_report(root: Path, entries: list[Entry], counted: dict, unreadable: list[str], empty_dirs: list[str],
                  dups: list[list[Entry]], top: int = 15, min_age_days: float = 1.0) -> list[str]:
     L: list[str] = [f"PROJECT INVENTORY  {root}", *git_summary(root)]
     total = sum(e.size for e in entries)
     L.append(f"files listed: {len(entries)}, {human(total)}")
-    for name, (n, b) in sorted(counted.items()):
-        L.append(f"  not listed (counted only): {name}/  {n} files, {human(b)}")
+    L.extend(counted_lines(counted))
+    L.append(f"on disk including the counted-only folders: {human(total + sum(b for _n, b in counted.values()))}")
     if unreadable:
         L.append(f"  unreadable: {len(unreadable)} (first: {', '.join(unreadable[:3])})")
 
@@ -375,6 +435,17 @@ def write_csvs(root: Path, entries: list[Entry]) -> tuple[Path, Path]:
     return files, cands
 
 
+def write_dirs_csv(root: Path, rows: list[tuple]) -> Path:
+    out = root / OUT_SUBDIR
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / "dirs.csv"
+    with path.open("w", encoding="utf-8", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["path", "files_recursive", "bytes_recursive", "kind"])
+        w.writerows(rows)
+    return path
+
+
 def find_root(start: Path) -> Path:
     top = _git(start, "rev-parse", "--show-toplevel")
     return Path(top.decode().strip()) if top else start
@@ -388,6 +459,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--docker", action="store_true")
     ap.add_argument("--min-age-days", type=float, default=1.0, help="sandbox run folders younger than this are kept")
     ap.add_argument("--top", type=int, default=15)
+    ap.add_argument("--tree", type=int, default=2, help="folder tree depth on the console (0 = none; dirs.csv always has all)")
     a = ap.parse_args(argv)
     root = (a.root or find_root(Path.cwd())).resolve()
     if not root.is_dir():
@@ -400,12 +472,19 @@ def main(argv: list[str]) -> int:
     mark_duplicates(dups)
     for line in build_report(root, entries, counted, unreadable, empty_dirs, dups, a.top, a.min_age_days):
         print(line)
+    rows = dir_rows(entries, counted, empty_dirs)
+    if a.tree > 0:
+        print(f"\nFOLDER TREE (depth {a.tree}, largest first, sizes include counted-only folders; {len(rows)} folders in dirs.csv)")
+        for line in tree_lines(rows, a.tree):
+            print("  " + line)
     if a.docker:
         print()
         for line in docker_report():
             print(line)
     files, cands = write_csvs(root, entries)
-    print(f"\nfull listing of every file: {files}\nremoval candidates only:    {cands}\nnothing was changed.")
+    dirs = write_dirs_csv(root, rows)
+    print(f"\nfull listing of every file:   {files}\nevery folder, all depths:     {dirs}\n"
+          f"removal candidates only:      {cands}\nnothing was changed.")
     return 0
 
 
