@@ -172,6 +172,8 @@ def classify(e: Entry, newest_run_mtime: dict, now: float, min_age_days: float) 
             return put("sandbox metadata", "keep", "image specs and tags (env_*.json)")
         if sub == "work":
             return put("scratch work dir", "rebuildable", "verify_repro working copies; recreated by the script")
+        if sub == "_quarantine":
+            return put("quarantine", "safe", "moved here by scripts/erase.py; `erase.py purge` frees the space, `restore` undoes it")
         if sub == "inventory":
             return put("inventory report", "rebuildable", "written by this program")
         if sub in ("repos", "BugsInPy"):
@@ -347,7 +349,7 @@ def counted_lines(counted: dict) -> list[str]:
 
 
 def build_report(root: Path, entries: list[Entry], counted: dict, unreadable: list[str], empty_dirs: list[str],
-                 dups: list[list[Entry]], top: int = 15, min_age_days: float = 1.0) -> list[str]:
+                 dups: list[list[Entry]], top: int = 15, min_age_days: float = 1.0, hashed: bool = True) -> list[str]:
     L: list[str] = [f"PROJECT INVENTORY  {root}", *git_summary(root)]
     total = sum(e.size for e in entries)
     L.append(f"files listed: {len(entries)}, {human(total)}")
@@ -404,8 +406,11 @@ def build_report(root: Path, entries: list[Entry], counted: dict, unreadable: li
     L += ["", f"UNTRACKED AND NOT IGNORED, outside data/ ({len(untracked)}): this is where unsaved work hides"]
     L += [f"  {e.rel}  ({human(e.size)})" for e in untracked[:100]] or ["  none"]
 
-    L += ["", f"DUPLICATES (identical content, 1 KB or more, outside clones/caches): {len(dups)} groups, "
-              f"{human(sum(g[0].size * (len(g) - 1) for g in dups))} reclaimable"]
+    if not hashed:
+        L += ["", "DUPLICATES: not searched (--no-hash); run without --no-hash to search"]
+    else:
+        L += ["", f"DUPLICATES (identical content, 1 KB or more, outside clones/caches): {len(dups)} groups, "
+                  f"{human(sum(g[0].size * (len(g) - 1) for g in dups))} reclaimable"]
     for grp in dups[:top]:
         L.append(f"  {human(grp[0].size)} x {len(grp)}: " + "  =  ".join(e.rel for e in grp[:4]) + (" ..." if len(grp) > 4 else ""))
 
@@ -470,7 +475,8 @@ def main(argv: list[str]) -> int:
     classify_all(entries, tracked, untracked, time.time(), a.min_age_days)
     dups = [] if a.no_hash else find_duplicates(root, entries)
     mark_duplicates(dups)
-    for line in build_report(root, entries, counted, unreadable, empty_dirs, dups, a.top, a.min_age_days):
+    for line in build_report(root, entries, counted, unreadable, empty_dirs, dups, a.top, a.min_age_days,
+                             hashed=not a.no_hash):
         print(line)
     rows = dir_rows(entries, counted, empty_dirs)
     if a.tree > 0:

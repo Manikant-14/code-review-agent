@@ -277,3 +277,17 @@ def test_cli_lists_every_folder_and_the_real_footprint(messy, capsys):
     assert any(r.startswith("data/sandbox/runs/0123456789ab,") for r in rows)
     assert inv.main(["--root", str(messy), "--no-hash", "--tree", "0"]) == 0
     assert "FOLDER TREE" not in capsys.readouterr().out
+
+
+def test_quarantine_folder_is_recognised():
+    e = classified("data/_quarantine/20261203-153000/data/work/x/f.py", git="ignored")
+    assert (e.category, e.cls) == ("quarantine", "safe") and "erase.py" in e.reason
+
+
+@needs_git
+def test_no_hash_says_the_duplicate_search_was_skipped(messy, capsys):
+    assert inv.main(["--root", str(messy), "--no-hash"]) == 0
+    out = capsys.readouterr().out
+    assert "DUPLICATES: not searched (--no-hash)" in out and "0 groups" not in out
+    assert inv.main(["--root", str(messy)]) == 0
+    assert "DUPLICATES (identical content" in capsys.readouterr().out
