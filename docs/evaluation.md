@@ -361,3 +361,38 @@ Pilot bake-off, prompt critic-v1, 18 labeled findings (12 true, 6 false), temper
 - Unchanged from STATUS: hand-audit 30 judge labels; assign categories to the 51 cases; planted security cases for the floor;
   held-out test projects (tqdm, black, PySnooper) untouched until then and evaluated once. The hand-labelling of the 18 pilot
   findings is still open (Manikant) and gates the judge-agreement report.
+
+### Variants after the dev pass (logged 2026-12-05, after reading the dev results, before any variant is run)
+- What the dev pass showed with the frozen configuration (data/pipeline/dev-live.jsonl, 88 labeled findings): auto-post precision
+  0.81 [0.60, 0.92] and escalation rate 0.76 [0.66, 0.84], so neither goal is met; at the same escalation the self-confidence
+  baseline (score >= 0.95: precision 0.86, auto-post recall 0.35) is not worse than the gate (0.81, 0.31); the gate confidence has
+  AUROC 0.56 [0.45, 0.66]. The sandbox verified 8 of 32 false findings (the pilot: 0 of 6). The critic rebutted 4 of those 8 and 5 of
+  the 22 verified true findings. Of the unsupported true findings (28), 12 are line_not_covered, 7 wrong_failure_type,
+  3 no_expected_failure, 3 no_assertion, 2 failure_outside_project, 1 collect_error.
+- What reading the 8 false verifications and the 5 blocked true findings showed. src/repro.py has two oracles: when the expected
+  failure names an exception it must be that exception, raised inside the flagged file, not from a mock; when it is a behaviour
+  description, any assertion-style failure of the test's own assert counts once the flagged statement ran, so a test that restates
+  the claim satisfies it by construction. 6 of the 8 false verifications are of the second kind (tornado-3:f0 even asserts a
+  RuntimeError that the change removed on purpose); the other 2 are natural exceptions on inputs real callers do not produce
+  (thefuck-3, thefuck-8). In 3 of the 5 blocked true findings the critic's reasoning is visibly unsound (thefuck-5, -7, -9), its
+  verdict can contradict its own text, and its confidence is not informative.
+- These issues were named after the dev results were read, so the variants below are exploratory: their dev numbers are
+  development numbers and are optimistic, and only a result on the held-out test projects, run once with the configuration
+  frozen after dev, counts as a claim. The frozen configuration stays as the baseline in every table and its stored signals are
+  never overwritten: every variant writes its own file under its own version tag, and the ablation tool takes signal sets by version.
+- Variants, tried in this order (cost rises from no calls to hours of Docker):
+  d. oracle-strict (no new calls): a sandbox_verified = 1.0 that rests on a behaviour-type expected failure is treated as
+     unavailable; verification by a named exception raised inside the flagged file keeps 1.0. Replayed offline with the real gate.
+  e. critic-v2, evidence-aware (about 88 critic calls): the critic also sees the repro test and its failing output and judges
+     whether the test shows a defect under realistic use through the project's public entry points (no impossible states, no
+     restating the claim, intended behaviour changes are not defects); it gives the verdict first and the reason second.
+  f. repro-v3: variant (b) named above plus two writer rules (take the expected behaviour from the code's docstrings, comments and
+     callers and not from the claim; call the public entry point) and permission to return no test when the contract is unclear.
+- Adoption rule for d, e and f, fixed now: a variant is carried to the held-out test run only if, on the 88 dev findings, (1) false
+  findings auto-posted do not exceed the frozen 4, (2) true findings auto-posted are at least the frozen 17 minus 2, and (3) at
+  least one of the two is strictly better (fewer false, or more true). Together they cannot raise escalation by more than 6 of 88
+  findings, so a variant cannot win by escalating everything. The rule counts findings: a one-finding change is noise at this size,
+  which is why the test set and not dev makes the claim, and why a variant that passes is still reported next to the frozen one.
+- What none of them can do: execution cannot tell an intentional behaviour change from a defect (the tornado-3:f0 case); that limit
+  belongs in the threats to validity and bounds what the gate can reach. The goals of < 40% escalation and > 90% precision may not
+  both be reachable with these signals; if they are not, that is the result and it is reported as such.
