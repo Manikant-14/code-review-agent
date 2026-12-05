@@ -28,7 +28,7 @@ from typing import Callable, Optional
 
 from benchmark import critic_bakeoff, labeling, sandbox_bakeoff
 from benchmark.sandbox_bakeoff import LABELS_PATH, SIGNALS_DIR, build_labels, slug
-from src import config, nodes, pipeline, review_input, sandbox, static_analysis
+from src import config, gate, nodes, pipeline, review_input, sandbox, static_analysis
 from src.state import Finding
 
 RESET = dict(static_overlap=None, sandbox_verified=None, self_critique_agree=None, critic_confidence=None,
@@ -235,6 +235,21 @@ def report(out_path: Path, runs_path: Path, labels_path: Path = LABELS_PATH,
     caught = [f for f in verified_false if f["self_critique_agree"] == 0.0]
     lines.append(f"critic catch: of {len(verified_false)} false findings verified by the sandbox, the critic rebutted "
                  f"{len(caught)}")
+    lines.append("")
+    supported = lambda f: f["static_overlap"] == 1.0 or f["sandbox_verified"] == 1.0      # noqa: E731
+    lines.append(f"support rate (a non-LLM signal): {_share(sum(map(supported, t + f_)), len(t) + len(f_))}   "
+                 f"(true {_share(sum(map(supported, t)), len(t))}, false {_share(sum(map(supported, f_)), len(f_))})")
+    neg = [f for f in f_ if ":negative:" in f["id"]]
+    lines.append(f"false findings: {len(neg)} in negative runs (false by rule), {len(f_) - len(neg)} in positive runs "
+                 f"(judge said no, or the location missed)")
+    for name, grp in (("true", t), ("false", f_)):
+        c = Counter(_sandbox_outcome(f) for f in grp)
+        lines.append(f"sandbox outcome, {name} findings: " + ", ".join(f"{k}={v}" for k, v in c.most_common()))
+    wo_t, wo_f = _decisions_without_critic(t), _decisions_without_critic(f_)
+    w_t, w_f = sum(f["decision"] == "auto_post" for f in t), sum(f["decision"] == "auto_post" for f in f_)
+    lines.append(f"gate without the critic signal (same gate, offline): auto-posts true {wo_t['auto_post']}, false "
+                 f"{wo_f['auto_post']} (precision {_prec(wo_t['auto_post'], wo_f['auto_post'])}); with it: true {w_t}, "
+                 f"false {w_f} (precision {_prec(w_t, w_f)})")
     errs = Counter(e.split(":")[0] for r in recs for e in r.get("errors", []))
     if errs:
         lines.append("errors by stage: " + ", ".join(f"{k}={v}" for k, v in errs.most_common()))
@@ -242,6 +257,60 @@ def report(out_path: Path, runs_path: Path, labels_path: Path = LABELS_PATH,
     lines.append(f"metrics with intervals: python -m benchmark.evaluate {out_path} --policy decisions "
                  f"--score-key confidence --calibration")
     lines.append(f"baseline for comparison: python -m benchmark.evaluate {out_path} --policy score --param 0.85 --curve")
+    return lines
+
+
+def _sandbox_outcome(f: dict) -> str:
+    log = f.get("sandbox_log") or ""
+    return log.split(":")[0] if log else "no_result"
+
+
+def _prec(a: int, b: int) -> str:
+    return "n/a" if a + b == 0 else f"{a / (a + b):.2f}"
+
+
+def _decisions_without_critic(rows: list[dict]) -> Counter:
+    """The real gate, applied again with the critic's signal removed (no formula is copied here)."""
+    fs = [Finding(**f).model_copy(update={"self_critique_agree": None, "critic_confidence": None, "decision": None,
+                                          "reason": None, "confidence": None, "effective_severity": None}) for f in rows]
+    return Counter(f.decision.value for f in gate.gate_all(fs))
+
+
+INSPECT = {
+    "false-autoposted": lambda tp, f: tp is False and f["decision"] == "auto_post",
+    "false-verified": lambda tp, f: tp is False and f["sandbox_verified"] == 1.0,
+    "true-vetoed": lambda tp, f: tp is True and f["sandbox_verified"] == 0.0,
+    "critic-rebutted-true": lambda tp, f: tp is True and f["sandbox_verified"] == 1.0 and f["self_critique_agree"] == 0.0,
+}
+
+
+def _describe(f: dict, tp: bool, code_lines: int) -> list[str]:
+    kind = "negative run, false by rule" if ":negative:" in f["id"] else "positive run"
+    sv, sc = f["sandbox_verified"], f["self_critique_agree"]
+    out = [f"=== {f['id']}  [{'true' if tp else 'false'} finding, {kind}]  {f['decision']} / {f['reason']}",
+           f"file: {f['file']}:{f['line']}  [{f['category']}/{f['severity']}]  reviewer confidence {f['self_confidence']}",
+           f"claim: {f['message']}",
+           f"expected failure: {f.get('expected_failure')}",
+           f"sandbox: {'-' if sv is None else sv}  {f.get('sandbox_log') or ''}",
+           f"critic: {'-' if sc is None else sc} (confidence {f.get('critic_confidence')})  {f.get('critic_rebuttal') or ''}"]
+    code = (f.get("repro_code") or "").rstrip("\n").splitlines()
+    if code:
+        out.append("repro test:")
+        out += [f"    {l}" for l in code[:code_lines]]
+        if len(code) > code_lines:
+            out.append(f"    ... ({len(code) - code_lines} more lines)")
+    return out + [""]
+
+
+def inspect_lines(out_path: Path, runs_path: Path, kind: str, labels_path: Path = LABELS_PATH,
+                  cases_dir: Optional[Path] = None, code_lines: int = 25) -> list[str]:
+    recs = [r for r in pipeline.load_records(out_path) if r.get("status") == "ok"]
+    is_tp = build_labels(runs_path, labels_path, cases_dir)
+    picked = [(is_tp[f["id"]], f) for r in sorted(recs, key=lambda r: r["run_id"]) for f in r["findings"]
+              if is_tp.get(f["id"]) is not None and INSPECT[kind](is_tp[f["id"]], f)]
+    lines = [f"{kind}: {len(picked)} findings", ""]
+    for tp, f in picked:
+        lines += _describe(f, tp, code_lines)
     return lines
 
 
@@ -267,8 +336,18 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--redo", action="store_true", help="delete the output file first")
     ap.add_argument("--labels", type=Path, default=LABELS_PATH)
     ap.add_argument("--report-only", action="store_true")
+    ap.add_argument("--inspect", choices=sorted(INSPECT), default=None,
+                    help="print the findings behind a number: claim, sandbox result, critic, repro test (read-only)")
+    ap.add_argument("--code-lines", type=int, default=25, help="repro test lines to show with --inspect")
     a = ap.parse_args(argv)
     out = a.out or out_path_for(a.mode)
+    if a.inspect:
+        if not out.exists():
+            print(f"no output file {out}")
+            return 1
+        for line in inspect_lines(out, a.runs, a.inspect, a.labels, code_lines=a.code_lines):
+            print(line)
+        return 0
     if not a.report_only:
         print(f"mode {a.mode}  out {out}  reviewer runs {a.runs}")
         try:

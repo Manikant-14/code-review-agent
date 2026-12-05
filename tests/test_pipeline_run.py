@@ -201,3 +201,61 @@ def test_main_cached_report_and_errors(world, capsys):
     assert "labeled findings" in capsys.readouterr().out
     assert pr.main([str(world["runs"]), "--out", out, "--only", "nope:positive:s0"]) == 2
     assert "error: not an ok run" in capsys.readouterr().out
+
+
+def dev_like_out(world, tmp_path):
+    """Three labeled findings with chosen signals, decided by the real gate: f0 true (sandbox 1.0, critic rebuts),
+    f1 false in a positive run (sandbox 1.0, critic agrees: auto-posted), negative f0 false (no sandbox result)."""
+    from src import gate
+    def mk(fid, **kw):
+        return Finding(**finding(fid), **kw)
+    fs = gate.gate_all([
+        mk("demo-1:positive:s0:f0", sandbox_verified=1.0, self_critique_agree=0.0, critic_confidence=0.2,
+           critic_rebuttal="the guard on line 2 covers it", sandbox_log="matched: ok", repro_code="def test_a():\n    pass\n"),
+        mk("demo-1:positive:s0:f1", sandbox_verified=1.0, self_critique_agree=1.0, critic_confidence=0.9,
+           sandbox_log="matched: ok", repro_code="\n".join(f"line{i}" for i in range(30)) + "\n"),
+        mk("demo-1:negative:s0:f0", sandbox_verified=None, self_critique_agree=1.0, critic_confidence=0.5,
+           sandbox_log="line_not_covered: never reached")])
+    rows = [f.model_dump(mode="json") for f in fs]
+    out = tmp_path / "dev_like.jsonl"
+    recs = [{"schema": 1, "run_id": "demo-1:positive:s0", "status": "ok", "findings": rows[:2], "errors": ["sandbox: boom"]},
+            {"schema": 1, "run_id": "demo-1:negative:s0", "status": "ok", "findings": rows[2:], "errors": []}]
+    out.write_text("".join(json.dumps(r) + "\n" for r in recs), encoding="utf-8")
+    return out, fs
+
+
+def test_report_adds_support_rate_outcomes_and_the_critic_counterfactual(world, tmp_path):
+    out, fs = dev_like_out(world, tmp_path)
+    assert [f.decision.value for f in fs] == ["escalate", "auto_post", "escalate"]
+    text = "\n".join(pr.report(out, world["runs"], world["labels"], world["cases"]))
+    assert "support rate (a non-LLM signal): 2 of 3   (true 1 of 1, false 1 of 2)" in text
+    assert "false findings: 1 in negative runs (false by rule), 1 in positive runs (judge said no, or the location missed)" in text
+    assert "sandbox outcome, true findings: matched=1" in text
+    assert "sandbox outcome, false findings: matched=1, line_not_covered=1" in text or \
+        "sandbox outcome, false findings: line_not_covered=1, matched=1" in text
+    # the real gate without the critic would also post the true finding that the critic rebutted
+    assert "auto-posts true 1, false 1 (precision 0.50); with it: true 0, false 1 (precision 0.00)" in text
+    assert "errors by stage: sandbox=1" in text
+
+
+def test_inspect_prints_the_findings_behind_a_number(world, tmp_path, capsys, monkeypatch):
+    out, _ = dev_like_out(world, tmp_path)
+    args = [str(world["runs"]), "--out", str(out), "--labels", str(world["labels"])]
+    lines = pr.inspect_lines(out, world["runs"], "false-verified", world["labels"], world["cases"], code_lines=25)
+    text = "\n".join(lines)
+    assert lines[0] == "false-verified: 1 findings"
+    assert "=== demo-1:positive:s0:f1  [false finding, positive run]  auto_post / passed_gate" in text
+    assert "claim: m" in text and "expected failure: IndexError" in text and "sandbox: 1.0  matched: ok" in text
+    assert "line24" in text and "line25" not in text and "... (5 more lines)" in text      # repro truncated at 25 lines
+    rebut = "\n".join(pr.inspect_lines(out, world["runs"], "critic-rebutted-true", world["labels"], world["cases"]))
+    assert "critic-rebutted-true: 1 findings" in rebut and "the guard on line 2 covers it" in rebut
+    assert pr.inspect_lines(out, world["runs"], "true-vetoed", world["labels"], world["cases"])[0] == "true-vetoed: 0 findings"
+    assert pr.inspect_lines(out, world["runs"], "false-autoposted", world["labels"], world["cases"])[0] == "false-autoposted: 1 findings"
+    from benchmark import sandbox_bakeoff
+    monkeypatch.setattr(pr, "build_labels", lambda r, l, c=None: sandbox_bakeoff.build_labels(r, l, world["cases"]))
+    assert pr.main([*args, "--inspect", "false-verified"]) == 0
+    assert "false-verified: 1 findings" in capsys.readouterr().out
+    assert pr.main([str(world["runs"]), "--out", str(tmp_path / "none.jsonl"), "--inspect", "false-verified"]) == 1
+    assert "no output file" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        pr.main([*args, "--inspect", "nonsense"])
