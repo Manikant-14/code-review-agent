@@ -396,3 +396,16 @@ Pilot bake-off, prompt critic-v1, 18 labeled findings (12 true, 6 false), temper
 - What none of them can do: execution cannot tell an intentional behaviour change from a defect (the tornado-3:f0 case); that limit
   belongs in the threats to validity and bounds what the gate can reach. The goals of < 40% escalation and > 90% precision may not
   both be reachable with these signals; if they are not, that is the result and it is reported as such.
+
+### Variant d result and the scope of variant e (2026-12-05, d replayed offline, e not yet run)
+- Variant d, replayed offline with the real gate on data/pipeline/dev-live.jsonl: verified findings by oracle kind were exception
+  10 true / 2 false (false share 0.17) and behaviour 12 true / 6 false (0.33), a difference that is not significant (Fisher exact
+  p = 0.42); the critic rebutted 3 of 10 true and 0 of 2 false exception-verified findings, and 2 of 12 true and 4 of 6 false
+  behaviour-verified ones. The frozen replay reproduced the stored decisions (true 17, false 4). Variant d gave true 7, false 2,
+  precision 0.78, escalation 0.90, so condition (2) of the adoption rule failed (7 < 15): d is rejected and is not carried to the
+  test run. The 4 false findings that still pass the gate are 2 behaviour-type (thefuck-14:f1, thefuck-31) and 2 exception-type
+  (thefuck-3, thefuck-8), so no rule on the oracle kind removes them without removing true findings.
+- Scope of variant e, stated before it is run: the critic can change a decision only where a finding has non-LLM support and is
+  not vetoed, which on dev is exactly the sandbox-verified set (support rate 30 of 88). critic-v2 is therefore run on those
+  findings (about 30 calls, not the 88 first estimated), with the same model as the frozen critic (gemini-3.5-flash-lite) at
+  temperature 0; for every other finding the v1 verdict is kept. The adoption rule is unchanged.

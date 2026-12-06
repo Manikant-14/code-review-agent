@@ -116,6 +116,77 @@ def critique_finding(finding: dict, review_text: str, sample: int = 0) -> Critiq
     return judge_reply(out)
 
 
+# ---------------------------------------------------------------- critic-v2 (variant e, evidence-aware)
+
+PROMPT_VERSION_V2 = "critic-v2"
+MAX_TEST_CHARS = 3500
+
+SYSTEM_V2 = (
+    "You are a skeptical senior engineer. Another reviewer claims a defect in a code change, and an automated test was written to "
+    "demonstrate it. You are shown the change, the claim, the test and what happened when it ran. Decide whether the claim is a "
+    "real defect that this test demonstrates. Check four things. (1) Entry point and inputs: does the test reach the code the way "
+    "real callers do, with inputs they can produce? A test that calls an internal function in a state the surrounding code "
+    "prevents, or invents an input the project never uses, shows nothing. (2) Oracle: does the test assert what the code is meant "
+    "to do (from docstrings, comments, other call sites, the purpose of the change), or does it only restate the claim? A failed "
+    "assertion that merely repeats the claim shows nothing. (3) Intent: if a comment or the shape of the change shows the old "
+    "behaviour was removed or relaxed on purpose, the difference is not a defect. (4) Harm: a real failure is a defect only if it "
+    "means wrong, crashing or unsafe behaviour in realistic use, not merely different behaviour.\n"
+    'Reply with only a JSON object, verdict first and reason second, like {"verdict": "defect", "reason": "one to three '
+    'sentences that cite the code or the test"}. Use "defect" only if the test shows a real defect, otherwise "not_defect".'
+)
+
+
+class CriticV2Out(BaseModel):
+    verdict: Literal["defect", "not_defect"]
+    reason: str = ""
+
+    @field_validator("verdict", mode="before")
+    @classmethod
+    def _verdict(cls, v):
+        s = v.strip().lower().replace("-", "_").replace(" ", "_") if isinstance(v, str) else v
+        if isinstance(s, str):
+            if s.startswith("not") or s.startswith("no_") or s == "nodefect":
+                return "not_defect"
+            if s.startswith("defect"):
+                return "defect"
+        return s
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def _text(cls, v):
+        return _as_text(v)
+
+
+def build_prompt_v2(review_text: str, finding: dict, repro_code: str, outcome: str) -> str:
+    head = review_text.replace(PROMPT_HEAD, "The change under review:\n\n", 1)
+    test = repro_code.strip()
+    if len(test) > MAX_TEST_CHARS:
+        test = test[:MAX_TEST_CHARS] + "\n# ... (test truncated)"
+    expected = (finding.get("expected_failure") or "").strip() or "(none stated)"
+    return (f"{head}\n\n---\nClaimed defect (reported by another reviewer of the change above):\n"
+            f"  file: {finding['file']}\n"
+            f"  line: {finding['line']}   (new-file line numbers, as in the listing above)\n"
+            f"  claim: {finding['message']}\n"
+            f"  failure the reviewer expects: {expected}\n\n"
+            f"Automated test written to demonstrate it:\n```python\n{test}\n```\n\n"
+            f"What happened when the test ran: {outcome}\n\n"
+            "Is this a real defect that the test demonstrates? Give your verdict.")
+
+
+def judge_reply_v2(out: CriticV2Out) -> Critique:
+    reason = out.reason.strip()
+    if out.verdict == "defect":
+        return Critique(1.0, "defect", None, reason)
+    if len(reason) >= MIN_REBUTTAL_CHARS:
+        return Critique(0.0, "not_defect", None, reason)
+    return Critique(None, "empty_reason", None, reason)
+
+
+def critique_finding_v2(finding: dict, review_text: str, repro_code: str, outcome: str, sample: int = 0) -> Critique:
+    prompt = build_prompt_v2(review_text, finding, repro_code, outcome)
+    return judge_reply_v2(llm.call_llm("critic", prompt, system=SYSTEM_V2, schema=CriticV2Out, sample=sample))
+
+
 def critic_node(state: ReviewState, provider: Callable[[ReviewState], Optional[str]]) -> dict:
     """Fills self_critique_agree, critic_confidence and critic_rebuttal. `provider` returns the reviewer's input text.
 
