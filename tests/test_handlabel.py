@@ -121,3 +121,63 @@ def test_cli_roundtrip_sample_then_agreement_then_latent(tmp_path, capsys):
     (out / "negatives.csv").write_text("finding_id,real_issue\nhttpie-4:negative:s0:f0,unsure\n", encoding="utf-8")
     ho.main(["latent", "--csv", str(out / "negatives.csv")])
     assert "checked: 1   real issue 0, not an issue 0, unsure 1" in capsys.readouterr().out
+
+
+def pipeline_records():
+    ver = lambda fid, v, **kw: finding(fid, sandbox_verified=v, sandbox_log="matched: x", **kw)      # noqa: E731
+    return [{"schema": 1, "run_id": "c1:negative:s0", "case_id": "c1", "kind": "negative", "status": "ok", "findings": [
+                ver("c1:negative:s0:f0", 1.0), ver("c1:negative:s0:f1", None), ver("c1:negative:s0:f2", 0.0),
+                ver("c1:negative:s0:f3", 1.0)], "errors": []},
+            {"schema": 1, "run_id": "c1:positive:s0", "case_id": "c1", "kind": "positive", "status": "ok",
+             "findings": [ver("c1:positive:s0:f0", 1.0)], "errors": []},
+            {"schema": 1, "run_id": "c2:negative:s0", "case_id": "c2", "kind": "negative", "status": "ok",
+             "findings": [ver("c2:negative:s0:f0", 1.0)], "errors": []},
+            {"schema": 1, "run_id": "c1:negative:s1", "case_id": "c1", "kind": "negative", "status": "error",
+             "findings": [ver("c1:negative:s1:f0", 1.0)], "errors": []}]
+
+
+def test_verified_negatives_are_only_sandbox_verified_negative_run_findings_of_known_cases():
+    got = ho.verified_negatives(pipeline_records(), CASES, seed=0)
+    assert sorted(i["finding_id"] for i in got) == ["c1:negative:s0:f0", "c1:negative:s0:f3"]
+    assert all(i["case_id"] == "c1" for i in got)
+    assert [i["finding_id"] for i in ho.verified_negatives(pipeline_records(), CASES, seed=0)] == [i["finding_id"] for i in got]
+    assert {i["finding_id"] for i in ho.verified_negatives(pipeline_records(), CASES, seed=3)} == {i["finding_id"] for i in got}
+
+
+def test_sample_items_uses_the_given_negatives_and_keeps_the_judged_sample():
+    given = ho.verified_negatives(pipeline_records(), CASES)
+    s = ho.sample_items(many_records(), CASES, verdicts(), 3, 0, 2, given)
+    assert s["negative"] == given and len(s["judged"]) == 6
+    random_pick = ho.sample_items(many_records(), CASES, verdicts(), 3, 0, 2)
+    assert len(random_pick["negative"]) == 2 and random_pick["judged"] == s["judged"]
+
+
+def test_cli_sheet_for_the_verified_negatives_does_not_leak_the_sandbox_result(tmp_path, capsys):
+    cases = labeling.load_cases(split="dev")
+    loc = cases["httpie-4"]["bug_locations"][0]
+    recs = [{"run_id": "httpie-4:positive:s0", "case_id": "httpie-4", "kind": "positive", "sample": 0, "status": "ok",
+             "findings": [finding("httpie-4:positive:s0:f0", loc["start"], file=loc["file"])]},
+            {"run_id": "httpie-4:negative:s0", "case_id": "httpie-4", "kind": "negative", "sample": 0, "status": "ok",
+             "findings": [finding("httpie-4:negative:s0:f0", loc["start"], file=loc["file"]),
+                          finding("httpie-4:negative:s0:f1", loc["start"], file=loc["file"])]}]
+    runs = tmp_path / "runs.jsonl"
+    runs.write_text("\n".join(json.dumps(r) for r in recs), encoding="utf-8")
+    labels = tmp_path / "labels.jsonl"
+    labels.write_text(json.dumps({"finding_id": "httpie-4:positive:s0:f0", "verdict": "yes", "status": "ok", "reason": "r",
+                                  "prompt_version": judge.JUDGE_PROMPT_VERSION}), encoding="utf-8")
+    pipe = tmp_path / "pipe.jsonl"
+    pipe.write_text("\n".join(json.dumps(r) for r in [
+        {"schema": 1, "run_id": "httpie-4:negative:s0", "case_id": "httpie-4", "kind": "negative", "status": "ok", "errors": [],
+         "findings": [finding("httpie-4:negative:s0:f0", loc["start"], file=loc["file"], sandbox_verified=1.0,
+                              sandbox_log="matched: SECRET_SANDBOX_TEXT"),
+                      finding("httpie-4:negative:s0:f1", loc["start"], file=loc["file"], sandbox_verified=None)]}]), encoding="utf-8")
+    out = tmp_path / "hl"
+    ho.main(["sample", str(runs), "--labels", str(labels), "--out-dir", str(out), "--negatives-from-pipeline", str(pipe)])
+    printed = capsys.readouterr().out
+    assert "negative-run findings the sandbox verified: 1 (all of them are on the sheet)" in printed
+    neg_rows = (out / "negatives.csv").read_text(encoding="utf-8").splitlines()
+    assert neg_rows == ["finding_id,real_issue", "httpie-4:negative:s0:f0,"]
+    sheet = (out / "handlabel.md").read_text(encoding="utf-8")
+    assert "httpie-4:negative:s0:f0" in sheet and "httpie-4:negative:s0:f1" not in sheet
+    for leaked in ("SECRET_SANDBOX_TEXT", "sandbox", "verified", "critic"):
+        assert leaked not in sheet

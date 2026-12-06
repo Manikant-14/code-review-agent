@@ -27,8 +27,21 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / "data" / "runs" / "handlabel"
 
 
+def verified_negatives(pipeline_records: list[dict], cases: dict, seed: int = 0) -> list[dict]:
+    """Every negative-run finding that the sandbox verified (sandbox_verified = 1.0) in a pipeline JSONL, shuffled. These are the
+    findings behind the false auto-posts, labeled false by rule only; a blind human check says whether they are real latent
+    issues. The sheet shows the claim and the patch only, never the sandbox result."""
+    rng = random.Random(seed)
+    out = [{"finding_id": f["id"], "case_id": r["case_id"], "finding": f}
+           for r in sorted(pipeline_records, key=lambda r: r["run_id"])
+           if r.get("status") == "ok" and r.get("kind") == "negative" and r["case_id"] in cases
+           for f in r["findings"] if f.get("sandbox_verified") == 1.0]
+    rng.shuffle(out)
+    return out
+
+
 def sample_items(records: dict, cases: dict, verdicts: dict, n_per_class: int = 15, seed: int = 0,
-                 n_negative: int = 10) -> dict:
+                 n_negative: int = 10, negatives: Optional[list] = None) -> dict:
     """{'judged': [(item, verdict)...] shuffled, 'negative': [item...]}; items are queue-style dicts."""
     rng = random.Random(seed)
     yes, no = [], []
@@ -48,7 +61,8 @@ def sample_items(records: dict, cases: dict, verdicts: dict, n_per_class: int = 
            if rec.get("status") == "ok" and rec["case_id"] in cases and rec["kind"] == "negative"
            for f in rec["findings"]]
     rng.shuffle(neg)
-    return {"judged": judged, "negative": neg[:n_negative], "available": (len(yes), len(no), len(neg))}
+    chosen = negatives if negatives is not None else neg[:n_negative]
+    return {"judged": judged, "negative": chosen, "available": (len(yes), len(no), len(neg))}
 
 
 def _block(item: dict, cases_dir: Path) -> list[str]:
@@ -128,6 +142,8 @@ def main(argv: list[str]) -> None:
     s.add_argument("--labels", type=Path, default=judge.LABELS_PATH)
     s.add_argument("--n", type=int, default=15, help="findings per class (judge yes / judge no)")
     s.add_argument("--negatives", type=int, default=10)
+    s.add_argument("--negatives-from-pipeline", type=Path, default=None,
+                   help="instead of a random sample, use the negative-run findings the sandbox verified in this pipeline JSONL")
     s.add_argument("--seed", type=int, default=0)
     s.add_argument("--split", default="dev")
     s.add_argument("--out-dir", type=Path, default=OUT_DIR)
@@ -139,8 +155,14 @@ def main(argv: list[str]) -> None:
     a = ap.parse_args(argv)
 
     if a.cmd == "sample":
-        sampled = sample_items(labeling.load_latest_records(a.runs), labeling.load_cases(split=a.split),
-                               judge.load_verdicts(a.labels), a.n, a.seed, a.negatives)
+        cases = labeling.load_cases(split=a.split)
+        given = None
+        if a.negatives_from_pipeline:
+            from src import pipeline
+            given = verified_negatives(pipeline.load_records(a.negatives_from_pipeline), cases, a.seed)
+            print(f"negative-run findings the sandbox verified: {len(given)} (all of them are on the sheet)")
+        sampled = sample_items(labeling.load_latest_records(a.runs), cases,
+                               judge.load_verdicts(a.labels), a.n, a.seed, a.negatives, given)
         ny, nn, nneg = sampled["available"]
         md, c1, c2 = write_files(sampled, a.out_dir)
         print(f"judged yes available {ny}, judged no available {nn} (asked for {a.n} of each); "

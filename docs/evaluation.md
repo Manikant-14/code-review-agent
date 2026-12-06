@@ -409,3 +409,22 @@ Pilot bake-off, prompt critic-v1, 18 labeled findings (12 true, 6 false), temper
   not vetoed, which on dev is exactly the sandbox-verified set (support rate 30 of 88). critic-v2 is therefore run on those
   findings (about 30 calls, not the 88 first estimated), with the same model as the frozen critic (gemini-3.5-flash-lite) at
   temperature 0; for every other finding the v1 verdict is kept. The adoption rule is unchanged.
+
+### Variant e result and the latent audit (2026-12-05, before any audit label exists)
+- Variant e (critic-v2 on the 30 sandbox-verified findings, frozen model, temperature 0), replayed offline with the real gate:
+  verdicts on verified true findings were defect 18, not_defect 4 (critic-v1: agree 17, rebut 5); on verified false findings
+  defect 6, not_defect 2 (v1: agree 4, rebut 4). Auto-posts true 18, false 6 (precision 0.75, escalation 0.73) against the frozen
+  true 17, false 4 (0.81, 0.76). Condition (1) of the adoption rule failed (6 > 4): e is rejected and not carried to the test run.
+  It recovered thefuck-5, -7 and -9 (unsound v1 blocks) but lost two sound catches (httpie-5:negative:s0:f1, thefuck-4:negative:s0:f0)
+  and newly blocked two true findings (thefuck-27, tornado-3:f0). Reading: showing the critic the failing test anchors it to the
+  test (24 of 30 verdicts are defect), so critic-v1's blindness to the sandbox is what makes it independent evidence; requiring
+  both critics gives true 15, false 4, which fails condition (3). Variants d and e are rejected and f is not started: no variant
+  tuned on these 88 findings is carried forward.
+- What the data pointed to instead: all 8 false verifications, and so all 4 false auto-posts (thefuck-14:negative:s0:f1,
+  thefuck-31:negative:s0:f0, thefuck-3:negative:s0:f0, thefuck-8:negative:s0:f0), are negative-run findings, false by the
+  pre-registered rule with no human check. A blind hand audit of the sandbox-verified negative-run findings
+  (python -m benchmark.handlabel sample ... --negatives-from-pipeline) says whether they are real latent issues in the fixed code.
+  How the answers are used, fixed before they exist: the headline numbers do not change; a separate latent-adjusted row counts an
+  auto-posted negative-run finding marked real_issue = yes as a true finding and counts no and unsure as false; it is reported next
+  to the headline with the number of findings audited, and it covers only the sandbox-verified negative-run findings. The labeler
+  had read the repro tests of these findings before labeling, so the audit is not fully blind, and the report says so.
