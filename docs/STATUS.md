@@ -335,3 +335,11 @@ Held-out test projects (for example tqdm, black, PySnooper) stay untouched until
    offline replay, calibrator with grouped CV by bug, then generator variants only if the dev pass shows their reasons dominate,
    then the held-out test projects once.
 4. Phase 6 and 7 as in the plan above.
+## CURRENT STATE 2026-12-11 (read this first; supersedes CURRENT STATE 2026-12-02)
+- Phases 0-4 closed. Phase 5 dev pass, latent audit and variants d, e, g done; all three variants rejected. Dev tuning stopped; configuration frozen.
+- Dev results: auto-post precision 0.81 (goal > 0.90), escalation 0.76 (goal < 0.40). Latent-adjusted precision 19/21 = 0.905, secondary only.
+- Pending: held-out test set (tqdm, black, PySnooper; run once), ablations (benchmark/ablate.py), calibrator.
+- Deployment: Streamlit site (streamlit.app address) -> MongoDB Atlas job queue -> hardened Docker worker on the laptop first. GitHub Action only for the PR bot, not as the website backend.
+- Order: (1) core review function (old + new code -> findings), (2) hardened sandbox, (3) website and worker, (4) PR bot, (5) dashboard and docs. If time is short, 4 and 5 slip.
+- Public users: size limits, daily quota, their requirements are not installed, findings labelled verified / needs your check, notice that code goes to Groq and Gemini.
+- Laptop checks passed: pymongo, streamlit, hardened docker run (python:3.11-slim). Add pymongo and streamlit to requirements.txt.
