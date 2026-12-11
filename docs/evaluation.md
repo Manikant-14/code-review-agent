@@ -446,3 +446,9 @@ Pilot bake-off, prompt critic-v1, 18 labeled findings (12 true, 6 false), temper
   would replace these labels where the two differ.
 ### AI-assisted label changes (2026-12-11)
 3 of 26 rater labels were changed: thefuck-3:negative:s0:f0 (no to yes), httpie-5:negative:s0:f1 (yes to no), thefuck-14:negative:s0:f1 (yes to no). An AI assistant (Claude) suggested them after reading the code; the author accepted them. The label file records them as 'human', but they are not independent human labels. Only some items were re-checked.
+
+### Variant g: differential oracle (logged 2026-12-11, before it is run)
+- Deviation: this reopens tuning on dev, which was stopped after variant e. Dev numbers for g are exploratory; only the held-out test counts as a claim.
+- Rule: each stored repro with sandbox_verified = 1.0 is run unchanged on the base tree of the reviewed change. It stays 1.0 only if all its tests pass there; otherwise it becomes unavailable. No LLM calls.
+- Adoption rule: same as d and e (false auto-posts at most 4, true auto-posts at least 15, at least one strictly better than frozen).
+- Threat to validity: dev positive cases are reversed bug fixes, so their base is the fixed code, which may favour this check compared with real pull requests.
