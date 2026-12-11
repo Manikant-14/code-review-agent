@@ -428,3 +428,19 @@ Pilot bake-off, prompt critic-v1, 18 labeled findings (12 true, 6 false), temper
   auto-posted negative-run finding marked real_issue = yes as a true finding and counts no and unsure as false; it is reported next
   to the headline with the number of findings audited, and it covers only the sandbox-verified negative-run findings. The labeler
   had read the repro tests of these findings before labeling, so the audit is not fully blind, and the report says so.
+
+### Deviation: the audit labels are LLM pre-labels reviewed by the human (2026-12-05, before any audit label exists)
+- The blind human audit could not be done by hand in the time available. Instead every item on the audit sheet (18 judge verdicts
+  and the 8 sandbox-verified negative-run findings) is pre-labeled by a model that took no part in producing the findings or the
+  labels (groq:qwen/qwen3.8-27b at temperature 0; the reviewer is gpt-oss-120b, the judge gemma-4-31b, the critic and the repro
+  writer gemini flash-lite). It sees only the claim, the patch and, for the latent question, the fixed code in context, never the
+  sandbox result, the repro test, the critic, the judge's verdict or the gate decision. The human then reads every item with the
+  rater's label and reasoning in front of them and changes the ones they disagree with; each final label records whether it is the
+  rater's or the human's (column source).
+- What this changes about the claims: it is not an independent human audit. It measures agreement between two models (judge and
+  rater) and a human's corrections to the rater, and a reviewer who is shown an answer tends to accept it, so the corrections
+  understate the rater's errors. The latent-adjusted row is reported with that provenance, as LLM-prelabeled and human-reviewed,
+  with the number of items the human changed. The rule for using the labels is unchanged: yes counts as a true finding in that
+  row, no and unsure as false, and the headline numbers do not change.
+- A blind human label of the 8 latent items, made without the rater's answers in view, is still wanted when there is time, and
+  would replace these labels where the two differ.
