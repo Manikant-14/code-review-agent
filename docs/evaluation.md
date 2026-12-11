@@ -452,3 +452,7 @@ Pilot bake-off, prompt critic-v1, 18 labeled findings (12 true, 6 false), temper
 - Rule: each stored repro with sandbox_verified = 1.0 is run unchanged on the base tree of the reviewed change. It stays 1.0 only if all its tests pass there; otherwise it becomes unavailable. No LLM calls.
 - Adoption rule: same as d and e (false auto-posts at most 4, true auto-posts at least 15, at least one strictly better than frozen).
 - Threat to validity: dev positive cases are reversed bug fixes, so their base is the fixed code, which may favour this check compared with real pull requests.
+
+### Variant g result (2026-12-11)
+- 30 sandbox-verified findings, all still failing on the head tree. Frozen: true 17, false 4 (precision 0.81). Variant g: true 13, false 3 (0.81). Condition (2) failed (13 < 15): g is rejected. Dev tuning stops; the frozen configuration goes to the held-out test.
+- Latent-adjusted row for the frozen configuration: 19 of 21 auto-posts (0.905), with thefuck-3 and thefuck-8 counted as real (8 sandbox-verified negative-run findings audited; LLM pre-labels with AI-assisted changes, not blind human labels). The headline stays 0.81.
