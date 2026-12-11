@@ -444,3 +444,5 @@ Pilot bake-off, prompt critic-v1, 18 labeled findings (12 true, 6 false), temper
   row, no and unsure as false, and the headline numbers do not change.
 - A blind human label of the 8 latent items, made without the rater's answers in view, is still wanted when there is time, and
   would replace these labels where the two differ.
+### AI-assisted label changes (2026-12-11)
+3 of 26 rater labels were changed: thefuck-3:negative:s0:f0 (no to yes), httpie-5:negative:s0:f1 (yes to no), thefuck-14:negative:s0:f1 (yes to no). An AI assistant (Claude) suggested them after reading the code; the author accepted them. The label file records them as 'human', but they are not independent human labels. Only some items were re-checked.
