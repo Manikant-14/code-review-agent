@@ -25,6 +25,8 @@ from src import config, jobs, review, sandbox
 
 log = logging.getLogger("worker")
 POLL_SECONDS = 5
+BEAT_EVERY_SECONDS = 20
+_last_beat = [0.0]
 MODELS_DOWN = "the review models are unavailable right now (free-tier limits); please try again later"
 INTERNAL = "something went wrong on our side; please try again"
 
@@ -61,6 +63,9 @@ def process_job(store, job: dict, review_fn: Optional[Callable] = None) -> str:
 
 def run_once(store, worker: str, review_fn: Optional[Callable] = None) -> bool:
     """Reap stale jobs, claim the oldest queued job and process it. False if there was nothing to do."""
+    if time.time() - _last_beat[0] >= BEAT_EVERY_SECONDS:
+        store.beat(worker, jobs.utcnow())
+        _last_beat[0] = time.time()
     reaped = jobs.reap_stale(store)
     if reaped:
         log.warning("reaped %d stale job(s)", reaped)

@@ -31,6 +31,7 @@ DAILY_REVIEW_LIMIT = 50
 MAX_QUEUED_JOBS = 10
 JOB_TTL_SECONDS = 24 * 3600
 JOB_STALE_SECONDS = 15 * 60
+HEARTBEAT_STALE_SECONDS = 120    # the site calls the reviewer offline when the worker has been silent this long
 DB_NAME = "crab"
 
 QUEUED, RUNNING, DONE, FAILED = "queued", "running", "done", "failed"
@@ -54,6 +55,7 @@ class MemoryStore:
     def __init__(self):
         self.jobs: dict[str, dict] = {}
         self.quota: dict[str, int] = {}
+        self.beats: list = []
 
     def insert(self, job: dict) -> None:
         self.jobs[job["_id"]] = dict(job)
@@ -93,6 +95,12 @@ class MemoryStore:
         self.quota[day] = self.quota.get(day, 0) + 1
         return True
 
+    def beat(self, worker: str, now: dt.datetime) -> None:
+        self.beats.append((worker, now))
+
+    def last_beat(self) -> Optional[dt.datetime]:
+        return max((t for _, t in self.beats), default=None)
+
     def refund_quota(self, day: str) -> None:
         if self.quota.get(day, 0) > 0:
             self.quota[day] -= 1
@@ -109,6 +117,7 @@ class MongoStore:
         self.db = self.client[db_name]
         self.jobs = self.db["jobs"]
         self.quota = self.db["quota"]
+        self.meta = self.db["meta"]
 
     def ensure_indexes(self) -> None:
         self.jobs.create_index("created_utc", expireAfterSeconds=JOB_TTL_SECONDS, name="ttl_created")
@@ -155,6 +164,13 @@ class MongoStore:
             return True
         except DuplicateKeyError:
             return False
+
+    def beat(self, worker: str, now: dt.datetime) -> None:
+        self.meta.update_one({"_id": "worker"}, {"$set": {"at": now, "worker": worker}}, upsert=True)
+
+    def last_beat(self) -> Optional[dt.datetime]:
+        d = self.meta.find_one({"_id": "worker"})
+        return d["at"] if d else None
 
     def refund_quota(self, day: str) -> None:
         self.quota.update_one({"_id": day, "n": {"$gt": 0}}, {"$inc": {"n": -1}})
@@ -203,6 +219,21 @@ def submit(store, old: Optional[str], new: str, filename: str = review.DEFAULT_P
     store.insert({"_id": job_id, "status": QUEUED, "created_utc": now, "filename": next(iter(new_f)),
                   "old": old or None, "new": new})
     return Submission(True, job_id)
+
+
+def worker_online(store, now: Optional[dt.datetime] = None) -> bool:
+    """True if the worker beat recently, or is in the middle of a review that has not gone stale."""
+    now = now or utcnow()
+    last = store.last_beat()
+    if last is not None and (now - _aware(last)).total_seconds() <= HEARTBEAT_STALE_SECONDS:
+        return True
+    stale = len(store.stale(now - dt.timedelta(seconds=JOB_STALE_SECONDS)))
+    return store.count(RUNNING) > stale
+
+
+def quota_status(store, now: Optional[dt.datetime] = None) -> tuple[int, int]:
+    """(reviews used today, daily limit), UTC day."""
+    return store.quota_used(_day(now or utcnow())), DAILY_REVIEW_LIMIT
 
 
 def public_label(decision: Optional[str]) -> str:
