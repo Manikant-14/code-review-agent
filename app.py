@@ -48,14 +48,28 @@ def _load_example():
     st.session_state["new_code"] = EXAMPLE_NEW
 
 
-def _signal_lines(sig: dict) -> list[str]:
+NO_TEST = {
+    "wrong_failure_type": "A test was generated, but it failed in a different way than predicted, so it does not confirm the finding.",
+    "line_not_covered": "A test was generated, but it never reached the flagged line.",
+    "no_assertion": "A test was generated, but it asserted nothing.",
+    "collect_error": "A test was generated, but it could not be loaded (for example it needs a package that is not available).",
+    "failure_outside_project": "A test was generated, but it failed inside other code, not in your change.",
+    "mock_artifact": "A test was generated, but its failure came from a mock, not from your code.",
+    "timeout": "A test was generated, but it ran too long and was stopped.",
+    "invalid_code": "The test writer could not produce a usable test for this finding.",
+    "no_repro": "The test writer could not produce a usable test for this finding.",
+    "generation_failed": "The test writer could not produce a usable test for this finding.",
+}
+
+
+def _signal_lines(sig: dict, reason=None) -> list[str]:
     out = []
     if sig.get("sandbox") == 1.0:
         out.append("A test generated for this finding was executed in a sandbox and failed as predicted.")
     elif sig.get("sandbox") == 0.0:
         out.append("A test generated for this finding was executed and ran clean, which counts against it.")
     else:
-        out.append("No executed test (it could not be built or run).")
+        out.append(NO_TEST.get(reason or "", "No executed test (it could not be built or run)."))
     if sig.get("static") == 1.0:
         out.append("A static check (ruff) flagged the same line.")
     if sig.get("critic") is not None:
@@ -77,7 +91,7 @@ def _render_result(res: dict) -> None:
             badge = ":green[HIGH CONFIDENCE]" if f.get("decision") == "auto_post" else ":orange[NEEDS YOUR CHECK]"
             st.markdown(f"**{badge}** &nbsp; `{f['file']}` line {f['line']} &nbsp; ({f['category']}, {f['severity']} severity)")
             st.write(f["message"])
-            for line in _signal_lines(f.get("signals", {})):
+            for line in _signal_lines(f.get("signals", {}), f.get("sandbox_reason")):
                 st.caption(line)
             if f.get("repro_code"):
                 with st.expander("The test that reproduced it"):

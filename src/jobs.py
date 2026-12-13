@@ -240,6 +240,12 @@ def public_label(decision: Optional[str]) -> str:
     return "high confidence" if decision == Decision.AUTO_POST.value else "needs your check"
 
 
+def _sandbox_reason(log: Optional[str]) -> Optional[str]:
+    """The verdict reason token (like wrong_failure_type) from a sandbox log line; never free text."""
+    tok = (log or "").split(":")[0].strip()
+    return tok if tok and tok.replace("_", "").isalpha() and tok.islower() else None
+
+
 def result_payload(res: review.ReviewResult) -> dict:
     """What the site may show. Never the submitted code; internal errors are reduced to the stage that had a problem."""
     findings = []
@@ -248,6 +254,7 @@ def result_payload(res: review.ReviewResult) -> dict:
         findings.append({"file": f.file, "line": f.line, "category": f.category.value, "severity": f.severity.value,
                          "message": f.message, "label": public_label(d), "decision": d, "reason": f.reason,
                          "confidence": f.confidence,
+                         "sandbox_reason": _sandbox_reason(f.sandbox_log),
                          "signals": {"static": f.static_overlap, "sandbox": f.sandbox_verified,
                                      "critic": f.self_critique_agree},
                          "repro_code": f.repro_code if f.sandbox_verified == 1.0 else None})

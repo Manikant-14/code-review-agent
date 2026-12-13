@@ -56,6 +56,10 @@ def process_job(store, job: dict, review_fn: Optional[Callable] = None) -> str:
         return "failed"
     payload = jobs.result_payload(res)
     jobs.finish(store, jid, result=payload)
+    for f in payload["findings"]:
+        log.info("job %s finding %s:%s -> %s (sandbox=%s, reason=%s, critic=%s, static=%s)", jid[:8], f["file"], f["line"],
+                 f["decision"], f["signals"]["sandbox"], f["sandbox_reason"], f["signals"]["critic"],
+                 f["signals"]["static"])
     log.info("job %s done in %.0fs: %d findings (%d high confidence), problem stages: %s", jid[:8], time.time() - t0,
              len(res.findings), len(res.auto_posted), payload["problem_stages"] or "-")
     return "done"
