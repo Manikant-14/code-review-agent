@@ -166,6 +166,20 @@ def build_review_input(case_id: str, kind: str, with_context: bool = True,
     case_dir = (cases_dir or CASES_DIR) / case_id
     meta = json.loads((case_dir / "meta.json").read_text(encoding="utf-8"))
     diff = (case_dir / f"{kind}.diff").read_text(encoding="utf-8")
+    commit = meta["buggy_commit"] if kind == "positive" else meta["fixed_commit"]
+    if read_file is None:
+        def read_file(path: str, _p=meta["project"], _c=commit) -> Optional[str]:
+            return git_show(_p, _c, path)
+    return build_from_diff(diff, read_file, with_context, case_id=case_id, kind=kind, source_label=commit[:8])
+
+
+def build_from_diff(diff: str, read_file: Callable[[str], Optional[str]], with_context: bool = True,
+                    case_id: str = "", kind: str = "", source_label: str = "") -> ReviewInput:
+    """The reviewer's input for any unified diff. read_file(path) -> the new-side source of that file, or None.
+
+    The benchmark (build_review_input) and the live review (src/review.py) both come through here, so the text the
+    reviewer sees is built by one piece of code.
+    """
     base = PROMPT_HEAD + annotate_diff(diff)
     ri = ReviewInput(case_id, kind, base, False, 0, estimate_tokens(base))
     ri.over_budget = ri.est_tokens > config.REVIEW_MAX_INPUT_TOKENS
@@ -173,15 +187,11 @@ def build_review_input(case_id: str, kind: str, with_context: bool = True,
         ri.notes.append("diff alone exceeds the token budget")
     if not with_context:
         return ri
-    commit = meta["buggy_commit"] if kind == "positive" else meta["fixed_commit"]
-    if read_file is None:
-        def read_file(path: str, _p=meta["project"], _c=commit) -> Optional[str]:
-            return git_show(_p, _c, path)
     sources = {}
     for path in _hunks_by_file(diff):
         src = read_file(path)
         if src is None:
-            ri.notes.append(f"no source for {path} at {commit[:8]}: context skipped")
+            ri.notes.append(f"no source for {path} at {source_label}: context skipped")
         else:
             sources[path] = src
     if not sources:
