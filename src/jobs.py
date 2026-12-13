@@ -9,7 +9,9 @@ Two stores with the same methods: MongoStore (MongoDB Atlas free tier, env MONGO
 Privacy: the submitted code lives in the job only until it is processed; every job also expires on its own
 (TTL index on created_utc), so nothing outlives JOB_TTL_SECONDS. The result never contains the submitted code.
 
-  python -m src.jobs ping        # checks the Atlas connection, indexes and the quota counter
+  python -m src.jobs ping                  # checks the Atlas connection, indexes and the quota counter
+  python -m src.jobs submit OLD.py NEW.py  # queue a review from the command line (OLD.py may be - for a new file)
+  python -m src.jobs status JOB_ID         # where a job stands, and its result once done
 """
 from __future__ import annotations
 
@@ -23,7 +25,9 @@ from typing import Optional
 from src import review
 from src.state import Decision
 
-DAILY_REVIEW_LIMIT = 20          # whole site, per UTC day: the free model quotas are the real limit (check AI Studio)
+# Whole site, per UTC day. Free limits (AI Studio / Groq, 2026-12-13): 500 requests/day per Gemini flash-lite model;
+# one review uses at most 3 critic + 6 repro calls, so ~80 reviews/day at worst; 50 leaves room for own testing.
+DAILY_REVIEW_LIMIT = 50
 MAX_QUEUED_JOBS = 10
 JOB_TTL_SECONDS = 24 * 3600
 JOB_STALE_SECONDS = 15 * 60
@@ -89,6 +93,10 @@ class MemoryStore:
         self.quota[day] = self.quota.get(day, 0) + 1
         return True
 
+    def refund_quota(self, day: str) -> None:
+        if self.quota.get(day, 0) > 0:
+            self.quota[day] -= 1
+
     def quota_used(self, day: str) -> int:
         return self.quota.get(day, 0)
 
@@ -147,6 +155,9 @@ class MongoStore:
             return True
         except DuplicateKeyError:
             return False
+
+    def refund_quota(self, day: str) -> None:
+        self.quota.update_one({"_id": day, "n": {"$gt": 0}}, {"$inc": {"n": -1}})
 
     def quota_used(self, day: str) -> int:
         d = self.quota.find_one({"_id": day})
@@ -234,8 +245,18 @@ def reap_stale(store, now: Optional[dt.datetime] = None, max_age: int = JOB_STAL
     now = now or utcnow()
     ids = store.stale(now - dt.timedelta(seconds=max_age))
     for jid in ids:
+        job = store.get(jid)
         finish(store, jid, error="the worker stopped before finishing this review; please submit again", now=now)
+        if job:
+            refund(store, job)
     return len(ids)
+
+
+def refund(store, job: dict) -> None:
+    """Give the daily quota unit back when a review produced nothing because of us, not because of the submission."""
+    created = job.get("created_utc")
+    if created is not None:
+        store.refund_quota(_day(_aware(created)))
 
 
 # ---------------------------------------------------------------- CLI
@@ -266,5 +287,50 @@ def _ping() -> int:
     return 0 if good else 1
 
 
+def _store_from_env():
+    try:
+        from dotenv import load_dotenv
+
+        load_dotenv()
+    except ImportError:
+        pass
+    return get_store()
+
+
+def _submit_cli(old_path: str, new_path: str) -> int:
+    from pathlib import Path
+
+    old = None if old_path == "-" else Path(old_path).read_text(encoding="utf-8")
+    sub = submit(_store_from_env(), old, Path(new_path).read_text(encoding="utf-8"), filename=Path(new_path).name)
+    print(f"queued: {sub.job_id}" if sub.ok else f"refused: {sub.reason}")
+    return 0 if sub.ok else 1
+
+
+def _status_cli(job_id: str) -> int:
+    store = _store_from_env()
+    j = store.get(job_id)
+    if not j:
+        print("no such job (jobs expire after 24 hours)")
+        return 1
+    print(f"{j['status']}" + (f"  (position {store.position(job_id)})" if j["status"] == QUEUED else ""))
+    if j.get("error"):
+        print("error:", j["error"])
+    res = j.get("result")
+    if res:
+        print(f"stages: {' > '.join(res['stages'])}   problem stages: {res['problem_stages'] or '-'}")
+        for f in res["findings"]:
+            print(f"\n{f['label']:16s} {f['file']}:{f['line']} [{f['category']}/{f['severity']}]  conf={f['confidence']}")
+            print(f"  {f['message']}")
+            print(f"  signals: {f['signals']}")
+    return 0
+
+
 if __name__ == "__main__":
-    sys.exit(_ping() if sys.argv[1:] == ["ping"] else print(__doc__))
+    a = sys.argv[1:]
+    if a == ["ping"]:
+        sys.exit(_ping())
+    if len(a) == 3 and a[0] == "submit":
+        sys.exit(_submit_cli(a[1], a[2]))
+    if len(a) == 2 and a[0] == "status":
+        sys.exit(_status_cli(a[1]))
+    print(__doc__)
