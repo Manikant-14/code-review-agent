@@ -191,6 +191,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--new", type=Path, required=True)
     ap.add_argument("--no-critic", action="store_true")
     ap.add_argument("--sandbox", action="store_true", help="verify findings in the hardened sandbox (Docker)")
+    ap.add_argument("--show-repro", action="store_true", help="also print the sandbox verdict and the generated test")
     a = ap.parse_args(argv)
     # Groq's 8K tokens/min binds before its request limit (see reviewer.main).
     config.RPM_LIMITS[config.MODELS["reviewer"]] = min(config.RPM_LIMITS.get(config.MODELS["reviewer"], 2), 2)
@@ -209,6 +210,10 @@ def main(argv: list[str]) -> int:
               f"{f.file}:{f.line} [{f.category.value}/{f.severity.value}]  ({f.reason})")
         print(f"  {f.message}")
         print(f"  signals: static={f.static_overlap} sandbox={f.sandbox_verified} critic={f.self_critique_agree}")
+        if a.show_repro:
+            print(f"  sandbox verdict: {f.sandbox_log}")
+            print("  generated test:")
+            print("\n".join("    " + line for line in (f.repro_code or "(none)").splitlines()))
     for e in res.errors:
         print(f"error: {e}")
     return 0
