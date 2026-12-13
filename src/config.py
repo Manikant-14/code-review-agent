@@ -51,6 +51,13 @@ SANDBOX_TIMEOUT_SECONDS = 30
 SANDBOX_MEMORY = "512m"
 SANDBOX_CPUS = "1"
 SANDBOX_PIDS = 256
+# Extra container flags for UNTRUSTED code (website and PR bot); benchmark runs do not use them. Probed on the
+# laptop 2026-12-13: read-only root, no capabilities, non-root, capped /tmp, pid cap and memory cap all held.
+SANDBOX_HARDEN_ARGS = ("--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+                       "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m", "--memory-swap", SANDBOX_MEMORY,
+                       "--user", "65534:65534", "-e", "PYTHONDONTWRITEBYTECODE=1", "-e", "HOME=/tmp")
+# Python for reviews of submitted code: one stdlib-only image, nothing from the submitter is installed.
+LIVE_PYTHON_MINOR = "3.11"
 
 assert abs(sum(SIGNAL_WEIGHTS.values()) - 1.0) < 1e-9, "weights must sum to 1"
 

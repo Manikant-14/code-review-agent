@@ -149,7 +149,8 @@ def judge_repro(finding_file: str, finding_line: int, expected_failure: Optional
 
 def verify_repro(tag: str, tree: Path, finding_file: str, finding_line: int, expected_failure: Optional[str],
                  repro_code: str, pythonpath: tuple[str, ...] = (), timeout: int = config.SANDBOX_TIMEOUT_SECONDS,
-                 docker: Optional[Callable] = None) -> tuple[Verdict, Optional[sandbox.SandboxResult]]:
+                 docker: Optional[Callable] = None,
+                 hardened: bool = False) -> tuple[Verdict, Optional[sandbox.SandboxResult]]:
     """Run one repro in the sandbox and judge it. No Docker call is made when there is nothing to verify."""
     if parse_expected(expected_failure)[0] == "none":
         return Verdict(None, "no_expected_failure"), None
@@ -158,7 +159,7 @@ def verify_repro(tag: str, tree: Path, finding_file: str, finding_line: int, exp
     except OSError:
         return Verdict(None, "source_missing", finding_file), None
     run = sandbox.run_sandbox(tag, Path(tree), "cov", repro=repro_code, pythonpath=pythonpath,
-                              timeout=timeout, docker=docker)
+                              timeout=timeout, docker=docker, hardened=hardened)
     return judge_repro(finding_file, finding_line, expected_failure, source, repro_code, run), run
 
 
@@ -223,11 +224,11 @@ def selftest_tree(root: Path) -> Path:
     return tree
 
 
-def run_scenarios(tag: str, tree: Path, docker: Optional[Callable] = None) -> list[dict]:
+def run_scenarios(tag: str, tree: Path, docker: Optional[Callable] = None, hardened: bool = False) -> list[dict]:
     out = []
     for sc in SCENARIOS:
         v, run = verify_repro(tag, tree, "pkg/m.py", sc.line, sc.expected, HEAD + sc.body,
-                              timeout=sc.timeout, docker=docker)
+                              timeout=sc.timeout, docker=docker, hardened=hardened)
         out.append({"name": sc.name, "want": sc.want, "got": (v.value, v.reason), "detail": v.detail,
                     "ok": (v.value, v.reason) == sc.want, "seconds": run.seconds if run else 0.0})
     return out
@@ -237,11 +238,13 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("command", choices=["selftest"])
     ap.add_argument("--case", default="tornado-10", help="any case: its environment image runs the synthetic repros")
+    ap.add_argument("--live", action="store_true",
+                    help="the environment for submitted code: python 3.11, stdlib only, hardened container")
     a = ap.parse_args(argv)
     try:
-        spec = sandbox.read_env_spec(a.case)
+        spec = sandbox.live_spec() if a.live else sandbox.read_env_spec(a.case)
         tag, _ = sandbox.ensure_image(spec)
-        rows = run_scenarios(tag, selftest_tree(sandbox.SANDBOX_DIR / "selftest"))
+        rows = run_scenarios(tag, selftest_tree(sandbox.SANDBOX_DIR / "selftest"), hardened=a.live)
     except sandbox.SandboxError as e:
         print(f"SETUP ERROR: {e}")
         return 1

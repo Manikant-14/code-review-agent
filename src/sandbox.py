@@ -196,6 +196,11 @@ def read_env_spec(case_id: str, bugsinpy_dir: Optional[Path] = None) -> EnvSpec:
 
 # ---------------------------------------------------------------- docker plumbing
 
+def live_spec() -> EnvSpec:
+    """The environment for reviews of submitted code: stdlib only, the submitter's requirements are not installed."""
+    return EnvSpec("live", config.LIVE_PYTHON_MINOR, [])
+
+
 def _docker(args: list[str], timeout: float, check_timeout_kill: Optional[str] = None) -> subprocess.CompletedProcess:
     try:
         return subprocess.run(["docker", *args], capture_output=True, timeout=timeout, check=False)
@@ -319,12 +324,15 @@ def parse_coverage(cov_json_text: str) -> dict[str, list[int]]:
 
 def run_sandbox(tag: str, src_dir: Path, mode: str, command: Optional[str] = None, repro: Optional[str] = None,
                 pythonpath: tuple[str, ...] = (), timeout: int = config.SANDBOX_TIMEOUT_SECONDS,
-                docker: Optional[Callable] = None) -> SandboxResult:
+                docker: Optional[Callable] = None, hardened: bool = False) -> SandboxResult:
+    """hardened=True adds config.SANDBOX_HARDEN_ARGS and mounts the tree read-only (for untrusted code)."""
     docker = docker or _docker
     if mode not in ("cmd", "cov"):
         raise ValueError(f"mode must be cmd or cov, got {mode!r}")
     out = SANDBOX_DIR / "runs" / uuid.uuid4().hex[:12]
     out.mkdir(parents=True)
+    if hardened:
+        out.chmod(0o777)          # the non-root container user writes its results here
     write_runner_files(out)
     if mode == "cmd":
         write_lf(out / "cmd.sh", command or "true\n")
@@ -334,8 +342,9 @@ def run_sandbox(tag: str, src_dir: Path, mode: str, command: Optional[str] = Non
     pp = ":".join(["/src", *("/src/" + p for p in pythonpath)])
     args = ["run", "--rm", "--name", name, "--network", "none", "--memory", config.SANDBOX_MEMORY,
             "--cpus", config.SANDBOX_CPUS, "--pids-limit", str(config.SANDBOX_PIDS),
-            "-v", f"{src_dir}:/src", "-v", f"{out}:/out", "-w", "/src",
-            "-e", f"PYTHONPATH={pp}", "-e", f"LIMIT={timeout}", tag, "bash", "/out/run.sh", mode]
+            "-v", f"{src_dir}:/src" + (":ro" if hardened else ""), "-v", f"{out}:/out", "-w", "/src",
+            "-e", f"PYTHONPATH={pp}", "-e", f"LIMIT={timeout}",
+            *(config.SANDBOX_HARDEN_ARGS if hardened else ()), tag, "bash", "/out/run.sh", mode]
     t0 = time.time()
     try:
         r = docker(args, timeout + 90, check_timeout_kill=name)

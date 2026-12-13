@@ -127,7 +127,7 @@ class Generated:
 
 def generate_and_verify(finding: dict, review_text: str, tag: str, tree: Path, pythonpath: tuple[str, ...] = (),
                         py_minor: str = "3.7", docker: Optional[Callable] = None,
-                        max_attempts: Optional[int] = None) -> Generated:
+                        max_attempts: Optional[int] = None, hardened: bool = False) -> Generated:
     """One finding -> a repro, run and judged. No model call and no Docker call for a finding without expected_failure."""
     max_attempts = max_attempts or config.REPRO_MAX_ATTEMPTS
     if repro.parse_expected(finding.get("expected_failure"))[0] == "none":
@@ -155,7 +155,7 @@ def generate_and_verify(finding: dict, review_text: str, tag: str, tree: Path, p
             prompt = build_repair_prompt(base, code, why)
             continue
         verdict, run = repro.verify_repro(tag, tree, finding["file"], finding["line"], finding["expected_failure"],
-                                          code, pythonpath, docker=docker)
+                                          code, pythonpath, docker=docker, hardened=hardened)
         out.verdict, out.code, out.run = verdict, code, run
         if verdict.reason in REPAIRABLE and attempt < max_attempts:
             out.notes.append(f"attempt {attempt}: {verdict.reason}")

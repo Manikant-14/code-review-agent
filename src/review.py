@@ -16,13 +16,14 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import shutil
 import sys
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Callable, Optional, Union
 
-from src import config, llm, pipeline, reviewer
+from src import config, llm, nodes, pipeline, reviewer, sandbox
 from src.review_input import build_from_diff
 from src.state import Decision, Finding
 
@@ -113,16 +114,32 @@ def _live_review(review_text: str) -> Callable:
     return review
 
 
+def live_env_provider(new_files: dict[str, str], review_text: str, docker: Optional[Callable] = None,
+                      trees: Optional[list] = None) -> Callable:
+    """Sandbox environment for submitted code: the stdlib-only image, the new files as the tree, hardened container.
+    Every tree it creates is appended to `trees` so the caller can delete it."""
+    def provider(state) -> nodes.EnvContext:
+        tag, _ = sandbox.ensure_image(sandbox.live_spec(), docker)
+        tree = sandbox.SANDBOX_DIR / "live" / uuid.uuid4().hex[:12]
+        if trees is not None:
+            trees.append(tree)
+        for path, text in new_files.items():
+            sandbox.write_lf(tree / path, text)
+        return nodes.EnvContext(tag, tree, review_text, (), config.LIVE_PYTHON_MINOR, True)
+    return provider
+
+
 def review_change(old: Files, new: Files, *, default_path: str = DEFAULT_PATH, run_id: Optional[str] = None,
                   review_fn: Optional[Callable] = None,
                   env_provider: Optional[Callable] = None, docker: Optional[Callable] = None,
-                  use_critic: bool = True, static: bool = True,
+                  use_critic: bool = True, static: bool = True, use_sandbox: bool = False,
                   sink: Optional[Callable[[dict], None]] = None) -> ReviewResult:
     """Review the change old -> new and return the findings with their gate decisions.
 
     review_fn(state) -> list[Finding] replaces the live reviewer (tests, replays). env_provider(state) ->
     nodes.EnvContext enables the sandbox stage. Never raises for a model, Docker or ruff failure: those land in
-    result.errors and the affected signal stays unavailable. Raises ReviewRequestError for an unusable request.
+    result.errors and the affected signal stays unavailable. use_sandbox=True runs repros of the findings in the
+    hardened live sandbox (needs Docker; the first use builds the image). Raises ReviewRequestError for an unusable request.
     """
     old_f, new_f = normalize_files(old, default_path), normalize_files(new, default_path)
     check_limits(old_f, new_f)
@@ -141,12 +158,19 @@ def review_change(old: Files, new: Files, *, default_path: str = DEFAULT_PATH, r
         if sink is not None:
             sink(rec)
 
+    trees: list = []
+    if env_provider is None and use_sandbox:
+        env_provider = live_env_provider(new_f, ri.text, docker, trees)
     deps = pipeline.Deps(ingest=lambda state: {"diff": diff, "files": new_f},
                          review=review_fn or _live_review(ri.text),
                          env_provider=env_provider,
                          critic_text=(lambda state: ri.text) if use_critic else None,
                          docker=docker, sink=_sink, static=static)
-    final = pipeline.build_graph(deps).invoke(pipeline.initial_state(run_id))
+    try:
+        final = pipeline.build_graph(deps).invoke(pipeline.initial_state(run_id))
+    finally:
+        for t in trees:
+            shutil.rmtree(t, ignore_errors=True)
     findings = list(final["findings"])
     rec = captured[-1] if captured else None
     return ReviewResult(run_id, findings, list(final["errors"]), list(rec["stages"]) if rec else [], diff,
@@ -166,12 +190,14 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--old", type=Path, help="old version (omit for a new file)")
     ap.add_argument("--new", type=Path, required=True)
     ap.add_argument("--no-critic", action="store_true")
+    ap.add_argument("--sandbox", action="store_true", help="verify findings in the hardened sandbox (Docker)")
     a = ap.parse_args(argv)
     # Groq's 8K tokens/min binds before its request limit (see reviewer.main).
     config.RPM_LIMITS[config.MODELS["reviewer"]] = min(config.RPM_LIMITS.get(config.MODELS["reviewer"], 2), 2)
     read = lambda p: p.read_text(encoding="utf-8") if p else None  # noqa: E731
     try:
-        res = review_change(read(a.old), read(a.new), default_path=a.new.name, use_critic=not a.no_critic)
+        res = review_change(read(a.old), read(a.new), default_path=a.new.name, use_critic=not a.no_critic,
+                            use_sandbox=a.sandbox)
     except ReviewRequestError as e:
         print(f"request refused: {e}")
         return 2

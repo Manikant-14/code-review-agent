@@ -22,6 +22,7 @@ class EnvContext:
     review_text: str               # exactly the input the reviewer got (diff plus enclosing function)
     pythonpath: tuple[str, ...] = ()
     py_minor: str = "3.7"
+    hardened: bool = False         # True for submitted (untrusted) code: see config.SANDBOX_HARDEN_ARGS
 
 
 def sandbox_node(state: ReviewState, provider: Callable[[ReviewState], Optional[EnvContext]],
@@ -45,7 +46,8 @@ def sandbox_node(state: ReviewState, provider: Callable[[ReviewState], Optional[
             continue
         try:
             gen = repro_gen.generate_and_verify(f.model_dump(mode="json"), ctx.review_text, ctx.tag, ctx.tree,
-                                                ctx.pythonpath, ctx.py_minor, docker)
+                                                ctx.pythonpath, ctx.py_minor, docker,
+                                                **({"hardened": True} if ctx.hardened else {}))
         except llm.DailyQuotaExhausted as e:
             errors.append(f"sandbox: writer quota exhausted at {f.id}: {str(e)[:100]}")
             stopped = True
