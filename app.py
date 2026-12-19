@@ -4,6 +4,7 @@ The site only talks to the job queue (src/jobs.py, MongoDB Atlas). A worker on t
 Run locally:   streamlit run app.py       (needs MONGODB_URI in .env)
 Deploy:        Streamlit Community Cloud, main file app.py, secret MONGODB_URI.
 """
+import os
 import time
 
 import streamlit as st
@@ -52,6 +53,11 @@ st.set_page_config(page_title="Self-correcting code review", page_icon=":mag:", 
 
 @st.cache_resource
 def _store():
+    if not os.environ.get("MONGODB_URI"):          # on Streamlit Cloud the URI is a secret, locally it comes from .env
+        try:
+            os.environ["MONGODB_URI"] = st.secrets["MONGODB_URI"]
+        except Exception:  # noqa: BLE001  (no secrets file or no such secret)
+            pass
     return jobs.get_store()
 
 
