@@ -131,7 +131,8 @@ def live_env_provider(new_files: dict[str, str], review_text: str, docker: Optio
 
 def review_change(old: Files, new: Files, *, default_path: str = DEFAULT_PATH, run_id: Optional[str] = None,
                   review_fn: Optional[Callable] = None,
-                  env_provider: Optional[Callable] = None, docker: Optional[Callable] = None,
+                  env_provider: Optional[Callable] = None, env_factory: Optional[Callable] = None,
+                  docker: Optional[Callable] = None,
                   use_critic: bool = True, static: bool = True, use_sandbox: bool = False,
                   sink: Optional[Callable[[dict], None]] = None) -> ReviewResult:
     """Review the change old -> new and return the findings with their gate decisions.
@@ -161,6 +162,8 @@ def review_change(old: Files, new: Files, *, default_path: str = DEFAULT_PATH, r
     trees: list = []
     if env_provider is None and use_sandbox:
         env_provider = live_env_provider(new_f, ri.text, docker, trees)
+    if env_provider is None and env_factory is not None:
+        env_provider = env_factory(new_f, ri.text)       # for callers with their own tree (the PR bot)
     deps = pipeline.Deps(ingest=lambda state: {"diff": diff, "files": new_f},
                          review=review_fn or _live_review(ri.text),
                          env_provider=env_provider,
