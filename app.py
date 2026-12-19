@@ -14,7 +14,18 @@ REPO_URL = "https://github.com/Manikant-14/code-review-agent"
 POLL_SECONDS = 3
 COOLDOWN_SECONDS = 20
 
-EXAMPLE_OLD = '''class InsufficientFunds(Exception):
+EXAMPLES = {
+    "Removed empty-list guard (a crash)": (
+        '''def average(values):
+    if not values:
+        return 0.0
+    return sum(values) / len(values)
+''',
+        '''def average(values):
+    return sum(values) / len(values)
+'''),
+    "Removed balance check (a missing check)": (
+        '''class InsufficientFunds(Exception):
     pass
 
 
@@ -24,8 +35,8 @@ def transfer(accounts, src, dst, amount):
     accounts[src] -= amount
     accounts[dst] += amount
     return accounts
-'''
-EXAMPLE_NEW = '''class InsufficientFunds(Exception):
+''',
+        '''class InsufficientFunds(Exception):
     pass
 
 
@@ -33,7 +44,8 @@ def transfer(accounts, src, dst, amount):
     accounts[src] -= amount
     accounts[dst] += amount
     return accounts
-'''
+'''),
+}
 
 st.set_page_config(page_title="Self-correcting code review", page_icon=":mag:", layout="wide")
 
@@ -44,8 +56,9 @@ def _store():
 
 
 def _load_example():
-    st.session_state["old_code"] = EXAMPLE_OLD
-    st.session_state["new_code"] = EXAMPLE_NEW
+    old, new = EXAMPLES[st.session_state.get("example_choice", next(iter(EXAMPLES)))]
+    st.session_state["old_code"] = old
+    st.session_state["new_code"] = new
 
 
 NO_TEST = {
@@ -159,9 +172,12 @@ def main() -> None:
     left.text_area("Old version (leave empty if this is a new file)", key="old_code", height=340,
                    max_chars=review.MAX_FILE_CHARS)
     right.text_area("New version", key="new_code", height=340, max_chars=review.MAX_FILE_CHARS)
-    c1, c2, _ = st.columns([1, 1, 4])
+    c1, c2, c3 = st.columns([1, 2, 1])
     c1.button("Review this change", key="submit", type="primary", disabled=not online)
-    c2.button("Load an example", key="example", on_click=_load_example)
+    c2.selectbox("Example", list(EXAMPLES), key="example_choice", label_visibility="collapsed")
+    c3.button("Load example", key="example", on_click=_load_example)
+    st.caption("The first example is a crash that the sandbox can usually confirm. The second removes a check, which shows "
+               "what \"needs your check\" looks like: the generated test often cannot pin down a missing check.")
 
     if st.session_state.get("submit"):
         wait = COOLDOWN_SECONDS - (time.time() - st.session_state.get("last_submit", 0))

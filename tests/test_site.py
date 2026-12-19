@@ -50,12 +50,12 @@ def test_offline_worker_disables_submit(monkeypatch):
 def test_example_then_submit_queues_a_job_and_shows_waiting(store):
     at = _run()
     at.button(key="example").click().run()
-    assert "InsufficientFunds" in at.text_area(key="new_code").value
+    assert "def average" in at.text_area(key="new_code").value
     at.button(key="submit").click().run()
     assert not at.exception
     assert store.count(jobs.QUEUED) == 1 and "Waiting in line" in _texts(at)
     j = next(iter(store.jobs.values()))
-    assert j["new"].startswith("class InsufficientFunds") and j["old"].startswith("class InsufficientFunds")
+    assert j["new"].startswith("def average") and j["old"].startswith("def average")
 
 
 def test_bad_input_shows_the_reason_and_queues_nothing(store):
@@ -131,3 +131,12 @@ def test_unconfigured_service_shows_a_friendly_error(monkeypatch):
     st.cache_resource.clear()
     at = _run()
     assert "not configured" in _texts(at) and "MONGODB_URI" not in _texts(at)
+
+def test_the_example_menu_loads_the_chosen_example(store):
+    at = _run()
+    names = list(at.selectbox(key="example_choice").options)
+    assert len(names) == 2 and "crash" in names[0] and "missing check" in names[1]
+    at.selectbox(key="example_choice").select(names[1]).run()
+    at.button(key="example").click().run()
+    assert "InsufficientFunds" in at.text_area(key="new_code").value
+    assert "InsufficientFunds" in at.text_area(key="old_code").value
