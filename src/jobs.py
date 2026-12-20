@@ -236,6 +236,15 @@ def quota_status(store, now: Optional[dt.datetime] = None) -> tuple[int, int]:
     return store.quota_used(_day(now or utcnow())), DAILY_REVIEW_LIMIT
 
 
+def take_review_unit(store, limit: int, now: Optional[dt.datetime] = None) -> bool:
+    """One unit of the shared daily budget (site and PR bot use the same API keys). False once `limit` is reached."""
+    return store.take_quota(_day(now or utcnow()), limit)
+
+
+def refund_review_unit(store, now: Optional[dt.datetime] = None) -> None:
+    store.refund_quota(_day(now or utcnow()))
+
+
 def public_label(decision: Optional[str]) -> str:
     return "high confidence" if decision == Decision.AUTO_POST.value else "needs your check"
 

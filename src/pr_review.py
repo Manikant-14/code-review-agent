@@ -187,6 +187,9 @@ def render_markdown(ch: PRChange, res: Optional[review.ReviewResult], site_url: 
     lines = [MARKER, "### Automated code review", ""]
     if res is None:
         lines.append("No reviewable Python changes in this pull request.")
+    elif any(e.startswith("review:") for e in res.errors):
+        lines.append("The review models were unavailable (free-tier limits), so this pull request was **not** reviewed. "
+                     "Push again later to retry.")
     else:
         payload = jobs.result_payload(res)
         high = [f for f in payload["findings"] if f["decision"] == "auto_post"]
@@ -214,6 +217,20 @@ def render_markdown(ch: PRChange, res: Optional[review.ReviewResult], site_url: 
 
 # ---------------------------------------------------------------- CLI
 
+def skip_markdown(reason: str, site_url: str = SITE_URL) -> str:
+    return (f"{MARKER}\n### Automated code review\n\nSkipped: {reason}\n\n"
+            f"<sub>You can still try the reviewer on your own code: {site_url}</sub>\n")
+
+
+def _emit(md: str, out: Optional[str]) -> None:
+    if out:
+        Path(out).write_text(md, encoding="utf-8", newline="\n")
+        print(f"report written to {out} ({len(md)} characters)")
+    else:
+        sys.stdout.reconfigure(encoding="utf-8")
+        print(md)
+
+
 def main(argv: list[str]) -> int:
     try:
         from dotenv import load_dotenv
@@ -228,25 +245,40 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--sandbox", action="store_true", help="verify findings in the hardened sandbox (Docker)")
     ap.add_argument("--no-critic", action="store_true")
     ap.add_argument("--include-tests", action="store_true")
+    ap.add_argument("--quota-limit", type=int, default=0,
+                    help="take one unit of the shared daily budget (MONGODB_URI) and skip the review once this many are used")
     ap.add_argument("--out", help="write the report here instead of printing it")
     a = ap.parse_args(argv)
     # Groq's 8K tokens/min binds before its request limit (see reviewer.main).
     config.RPM_LIMITS[config.MODELS["reviewer"]] = min(config.RPM_LIMITS.get(config.MODELS["reviewer"], 2), 2)
+    store = None
     try:
+        if a.quota_limit and collect_changes(a.repo, a.base, a.head, a.include_tests).new:   # no budget for empty PRs
+            try:
+                store = jobs.get_store()
+                allowed = jobs.take_review_unit(store, a.quota_limit)
+            except Exception as e:  # noqa: BLE001
+                print(f"budget check unavailable ({type(e).__name__})", file=sys.stderr)
+                _emit(skip_markdown("the daily review budget could not be checked right now; push again to retry."), a.out)
+                return 0
+            if not allowed:
+                _emit(skip_markdown("today's free review budget is used up (it resets at 00:00 UTC); the next push after "
+                                    "that will be reviewed."), a.out)
+                return 0
         ch, res = review_pr(a.repo, a.base, a.head, use_sandbox=a.sandbox, use_critic=not a.no_critic,
                             include_tests=a.include_tests)
     except (RuntimeError, review.ReviewRequestError) as e:
         print(f"cannot review: {e}", file=sys.stderr)
         return 2
-    md = render_markdown(ch, res)
-    if a.out:
-        Path(a.out).write_text(md, encoding="utf-8", newline="\n")
-        print(f"report written to {a.out} ({len(md)} characters)")
-    else:
-        sys.stdout.reconfigure(encoding="utf-8")
-        print(md)
-    if res is not None and any(e.startswith("review:") for e in res.errors):
-        print("the reviewer model was unavailable; the report has no findings from it", file=sys.stderr)
+    models_down = res is not None and any(e.startswith("review:") for e in res.errors)
+    if models_down and store is not None:
+        try:
+            jobs.refund_review_unit(store)
+        except Exception:  # noqa: BLE001
+            pass
+    _emit(render_markdown(ch, res), a.out)
+    if models_down:
+        print("the reviewer model was unavailable; the report says the pull request was not reviewed", file=sys.stderr)
         return 3
     return 0
 
