@@ -142,7 +142,7 @@ def _how_to_read() -> None:
             "that was generated for it and failed in a sandbox exactly as predicted.\n"
             "- **Needs your check**: the system could not confirm the finding. Most findings land here (about three in four "
             "on the project's development benchmark). Many are real; treat them as leads, not verdicts.\n"
-            "- On that development benchmark, about 81 in 100 high-confidence findings were real bugs. The target was 90, "
+            "- On that development benchmark, about 81 in 100 high-confidence findings were real bugs (95% interval 60 to 92, from 88 findings). The target was 90, "
             "so this is a work in progress, and the held-out evaluation has not been run yet.\n"
             "- No findings does not mean the code is correct.\n"
             "- Python only. Only the standard library is available in the sandbox, so code that needs other packages "

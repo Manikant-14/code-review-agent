@@ -210,7 +210,7 @@ def render_markdown(ch: PRChange, res: Optional[review.ReviewResult], site_url: 
         lines += [f"- `{p}`: {_clean(why, 80)}" for p, why in ch.skipped] + ["", "</details>"]
     lines += ["", "<sub>High confidence means a check that does not depend on the reviewing model confirmed the finding, "
               "usually a generated test that failed in a sandbox. Everything else is a lead for you to verify. On the "
-              "project's development benchmark about 81 in 100 high-confidence findings were real bugs; the held-out "
+              "project's development benchmark about 81 in 100 high-confidence findings were real bugs (95% interval 60 to 92); the held-out "
               f"evaluation has not been run yet. Try it on your own code: {site_url}</sub>"]
     return "\n".join(lines) + "\n"
 

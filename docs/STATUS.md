@@ -343,3 +343,13 @@ Held-out test projects (for example tqdm, black, PySnooper) stay untouched until
 - Order: (1) core review function (old + new code -> findings), (2) hardened sandbox, (3) website and worker, (4) PR bot, (5) dashboard and docs. If time is short, 4 and 5 slip.
 - Public users: size limits, daily quota, their requirements are not installed, findings labelled verified / needs your check, notice that code goes to Groq and Gemini.
 - Laptop checks passed: pymongo, streamlit, hardened docker run (python:3.11-slim). Add pymongo and streamlit to requirements.txt.
+
+## CURRENT STATE 2026-12-20 (read this first; supersedes CURRENT STATE 2026-12-11)
+- Deployment is done except the dashboard. Built in this order: (1) core review function `review_change` in src/review.py, shared by site and bot; (2) hardened sandbox for untrusted code plus a stdlib-only Python 3.11 image; (3) site and worker: Streamlit Community Cloud -> MongoDB Atlas queue (src/jobs.py) -> worker on the laptop (src/worker.py); (4) PR bot: .github/workflows/pr-review.yml, src/pr_review.py, src/gh_comment.py; (5) README, this file, a section in evaluation.md.
+- Live: https://code-review-agent-14.streamlit.app (secret MONGODB_URI only; no API keys on the site). The site is usable only while the worker runs (Docker Desktop on, `python -m src.worker`); otherwise it shows "reviewer offline". Daily budget in Atlas: 50 reviews for the site, the PR bot stops at 30 (same counter, same API keys).
+- PR bot: runs on GitHub's runners for same-repo, non-draft PRs that touch .py files; repo secrets GROQ_API_KEY, GEMINI_API_KEY, MONGODB_URI; one comment per PR, updated in place. Demo: pull request #1 (never merged).
+- Labels on public surfaces: "high confidence" and "needs your check" (not "verified", because dev precision is 0.81 with a wide interval). The footers quote 0.81 with its interval and say the held-out test has not run.
+- The frozen configuration did not change: scripts/frozen_fingerprint.py reports IDENTICAL against d9dc672 (gate configuration hash 63342c968cc7); tests/test_frozen_config.py pins it; tag frozen-config-2026-12-20.
+- Seen in live use (limitation, not a result): a removed check (bank-transfer example) stays escalated because the frozen repro writer writes a test with no assertion (no_assertion); a removed empty-list guard (ZeroDivisionError) verifies. The writer prompt was not touched.
+- Tests: 468 passed, 18 skipped.
+- Still pending: held-out test (tqdm, black, PySnooper; run once), ablations (benchmark/ablate.py), calibrator, dashboard, a 24/7 host for the worker (the laptop is the only host; an always-free cloud VM is an option, not set up).

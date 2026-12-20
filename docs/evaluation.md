@@ -456,3 +456,31 @@ Pilot bake-off, prompt critic-v1, 18 labeled findings (12 true, 6 false), temper
 ### Variant g result (2026-12-11)
 - 30 sandbox-verified findings, all still failing on the head tree. Frozen: true 17, false 4 (precision 0.81). Variant g: true 13, false 3 (0.81). Condition (2) failed (13 < 15): g is rejected. Dev tuning stops; the frozen configuration goes to the held-out test.
 - Latent-adjusted row for the frozen configuration: 19 of 21 auto-posts (0.905), with thefuck-3 and thefuck-8 counted as real (8 sandbox-verified negative-run findings audited; LLM pre-labels with AI-assisted changes, not blind human labels). The headline stays 0.81.
+
+## Deployment and the frozen configuration (added 2026-12-20, after the dev pass, before the held-out run)
+Purpose: record that the deployment work (public site, worker, PR bot) did not change anything the dev results depend on, and how
+that can be checked.
+- Frozen since the dev pass: reviewer, critic and repro models and prompts, temperatures, signal weights, thresholds, severity
+  categories and the review-input limits (values in src/config.py; prompt constants in src/reviewer.py, src/critic.py,
+  src/repro_gen.py and src/review_input.py).
+- Check: scripts/frozen_fingerprint.py hashes those values. `python scripts/frozen_fingerprint.py --against d9dc672` reports
+  IDENTICAL (gate configuration hash 63342c968cc7). tests/test_frozen_config.py pins the fingerprint, so a change fails the test
+  suite and has to be logged here first.
+- Shared code that deployment touched, and why the benchmark path is unaffected:
+  - src/review_input.py: the body of build_review_input moved into build_from_diff, so the site and the bot build the reviewer's
+    text with the same code. The text, token estimate, notes and budget flag of all 204 benchmark variants (51 cases, positive and
+    negative, with and without context) were compared by hash before and after the move and are identical.
+  - src/sandbox.py, src/repro.py, src/repro_gen.py, src/nodes.py: run_sandbox gained hardened=False (off by default). The flag is
+    passed down only when a caller sets it, so benchmark calls are unchanged; the verdict logic is untouched.
+  - New and not used by the benchmark: src/review.py, src/pr_review.py, src/jobs.py, src/worker.py, src/gh_comment.py, app.py and the
+    GitHub workflow.
+- The live environment differs from the benchmark environment on purpose: a Python 3.11 image with only pytest and coverage (no
+  project requirements), and a container that is read-only, unprivileged and without capabilities. The 12 verdict scenarios of
+  `python -m src.repro selftest --live` gave the expected verdict in all 12 under that setup.
+- Live results are not evidence for the metrics: submitted code has no labels, the environment differs and the inputs are
+  self-selected. They are never added to the dev or the test set.
+- Observed in live use, recorded as a limitation and not as a result: for a change that removes a check (the bank-transfer example)
+  the frozen repro writer produced a test with no assertion (verdict no_assertion), so the finding stays escalated; for a change
+  that makes a call crash (a removed empty-list guard) it verifies. This matches the reasons for unsupported true findings in the dev
+  pass. The writer prompt was not changed.
+- The held-out run will use the configuration of the git tag frozen-config-2026-12-20, or a later commit with the same fingerprint.
