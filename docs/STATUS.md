@@ -353,3 +353,4 @@ Held-out test projects (for example tqdm, black, PySnooper) stay untouched until
 - Seen in live use (limitation, not a result): a removed check (bank-transfer example) stays escalated because the frozen repro writer writes a test with no assertion (no_assertion); a removed empty-list guard (ZeroDivisionError) verifies. The writer prompt was not touched.
 - Tests: 468 passed, 18 skipped.
 - Still pending: held-out test (tqdm, black, PySnooper; run once), ablations (benchmark/ablate.py), calibrator, dashboard, a 24/7 host for the worker (the laptop is the only host; an always-free cloud VM is an option, not set up).
+- Plan for everything that is left (laptop independence, CI, held-out test, ablations, write-up): docs/NEXT_STEPS.md. Read it together with this section.
