@@ -329,6 +329,9 @@ def run_sandbox(tag: str, src_dir: Path, mode: str, command: Optional[str] = Non
     docker = docker or _docker
     if mode not in ("cmd", "cov"):
         raise ValueError(f"mode must be cmd or cov, got {mode!r}")
+    if tag.startswith("e2b:"):          # hosted backend for the website (src/sandbox_e2b.py): same contract and result
+        from src import sandbox_e2b
+        return sandbox_e2b.run_sandbox_e2b(src_dir, mode, command, repro, pythonpath, timeout)
     out = SANDBOX_DIR / "runs" / uuid.uuid4().hex[:12]
     out.mkdir(parents=True)
     if hardened:

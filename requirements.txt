@@ -8,3 +8,4 @@ ruff>=0.6.0
 unidiff>=0.7.5
 pymongo>=4.6
 streamlit>=1.40
+e2b>=2.0,<3
