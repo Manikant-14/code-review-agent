@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import os
 import shutil
 import sys
 import uuid
@@ -114,12 +115,25 @@ def _live_review(review_text: str) -> Callable:
     return review
 
 
+def live_backend() -> str:
+    """Which sandbox runs submitted code. SANDBOX_BACKEND=e2b selects the hosted microVM (the deployed site); anything
+    else, including unset, is the local hardened Docker container, exactly as before."""
+    return "e2b" if os.environ.get("SANDBOX_BACKEND", "").strip().lower() == "e2b" else "docker"
+
+
+def _live_tag(docker: Optional[Callable]) -> str:
+    if live_backend() == "e2b":
+        return "e2b:live"
+    tag, _ = sandbox.ensure_image(sandbox.live_spec(), docker)
+    return tag
+
+
 def live_env_provider(new_files: dict[str, str], review_text: str, docker: Optional[Callable] = None,
                       trees: Optional[list] = None) -> Callable:
     """Sandbox environment for submitted code: the stdlib-only image, the new files as the tree, hardened container.
     Every tree it creates is appended to `trees` so the caller can delete it."""
     def provider(state) -> nodes.EnvContext:
-        tag, _ = sandbox.ensure_image(sandbox.live_spec(), docker)
+        tag = _live_tag(docker)
         tree = sandbox.SANDBOX_DIR / "live" / uuid.uuid4().hex[:12]
         if trees is not None:
             trees.append(tree)

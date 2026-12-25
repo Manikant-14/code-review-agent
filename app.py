@@ -1,15 +1,18 @@
 """Public site (deployment step 3c): paste the old and new version of a Python file, get a review.
 
-The site only talks to the job queue (src/jobs.py, MongoDB Atlas). A worker on the author's machine does the reviewing.
+The site talks to the job queue (src/jobs.py, MongoDB Atlas). Reviews are done by a worker: the standalone one
+(python -m src.worker, any machine with Docker) or, when EMBEDDED_WORKER=1, a thread inside this app (the deployed setup,
+with the hosted E2B sandbox, so no other machine is needed).
 Run locally:   streamlit run app.py       (needs MONGODB_URI in .env)
-Deploy:        Streamlit Community Cloud, main file app.py, secret MONGODB_URI.
+Deploy:        Streamlit Community Cloud, main file app.py, secrets MONGODB_URI, GROQ_API_KEY, GEMINI_API_KEY, E2B_API_KEY,
+               SANDBOX_BACKEND = "e2b", EMBEDDED_WORKER = "1".
 """
 import os
 import time
 
 import streamlit as st
 
-from src import jobs, review
+from src import jobs, review, worker
 
 REPO_URL = "https://github.com/Manikant-14/code-review-agent"
 POLL_SECONDS = 3
@@ -51,14 +54,29 @@ def transfer(accounts, src, dst, amount):
 st.set_page_config(page_title="Self-correcting code review", page_icon=":mag:", layout="wide")
 
 
+SECRET_KEYS = ("MONGODB_URI", "GROQ_API_KEY", "GEMINI_API_KEY", "E2B_API_KEY", "SANDBOX_BACKEND", "EMBEDDED_WORKER")
+
+
 @st.cache_resource
 def _store():
-    if not os.environ.get("MONGODB_URI"):          # on Streamlit Cloud the URI is a secret, locally it comes from .env
-        try:
-            os.environ["MONGODB_URI"] = st.secrets["MONGODB_URI"]
-        except Exception:  # noqa: BLE001  (no secrets file or no such secret)
-            pass
+    for key in SECRET_KEYS:                        # on Streamlit Cloud these are secrets, locally they come from .env
+        if not os.environ.get(key):
+            try:
+                os.environ[key] = str(st.secrets[key])
+            except Exception:  # noqa: BLE001  (no secrets file or no such secret)
+                pass
     return jobs.get_store()
+
+
+def _notice() -> str:
+    if review.live_backend() == "e2b":
+        return ("Free demo. Your code is sent to the Groq and Google Gemini APIs (free tiers, which may log or use inputs under "
+                "their own terms) and to E2B, a hosted sandbox service, where the generated tests run in an isolated virtual "
+                "machine with no internet access. The code is deleted from the queue as soon as the review finishes. "
+                "Please do not paste secrets or confidential code.")
+    return ("Free demo. Your code is sent to the Groq and Google Gemini APIs (free tiers, which may log or use inputs under "
+            "their own terms) and the generated tests run in a locked-down container on the author's computer. The code is "
+            "deleted from the queue as soon as the review finishes. Please do not paste secrets or confidential code.")
 
 
 def _load_example():
@@ -155,15 +173,16 @@ def main() -> None:
     st.write("Paste the old and the new version of a Python file. An AI reviewer looks for bugs in the change, then each "
              "finding is checked by independent signals: a static linter, a second model, and a test that is actually run "
              "in a sandbox. Findings that survive are marked high confidence; the rest are handed to you to check.")
-    st.info("Free demo. Your code is sent to the Groq and Google Gemini APIs (free tiers, which may log or use inputs under "
-            "their own terms) and the generated tests run in a locked-down container on the author's computer. The code is "
-            "deleted from the queue as soon as the review finishes. Please do not paste secrets or confidential code.")
+    st.info(_notice())
 
     try:
         store = _store()
     except Exception:  # noqa: BLE001
         st.error("The review service is not configured right now. Please try again later.")
         return
+    embedded = os.environ.get("EMBEDDED_WORKER", "").strip() == "1"
+    if embedded:
+        worker.start_background(store)             # idempotent: the deployed site is its own worker, no other machine needed
     try:
         online = jobs.worker_online(store)
         used, limit = jobs.quota_status(store)
@@ -171,7 +190,10 @@ def main() -> None:
         st.error("The review service is temporarily unreachable. Please try again in a minute.")
         return
     if not online:
-        st.warning("The reviewer is offline right now (it runs on the author's own computer). Please try again later.")
+        if embedded:
+            st.warning("The reviewer could not start right now. Please try again in a minute.")
+        else:
+            st.warning("The reviewer is offline right now (it runs on the author's own computer). Please try again later.")
     st.caption(f"Reviews used today: {used} of {limit} (resets at 00:00 UTC).")
 
     left, right = st.columns(2)

@@ -16,6 +16,7 @@ import logging
 import logging.handlers
 import socket
 import sys
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -98,6 +99,59 @@ def _setup_logging() -> None:
     root.addHandler(fileh)
 
 
+def _limit_rates() -> None:
+    # Groq's 8K tokens/min binds before its request limit (see reviewer.main).
+    config.RPM_LIMITS[config.MODELS["reviewer"]] = min(config.RPM_LIMITS.get(config.MODELS["reviewer"], 2), 2)
+
+
+_bg: dict = {"thread": None, "stop": None}
+_bg_lock = threading.Lock()
+
+
+def start_background(store, review_fn: Optional[Callable] = None, poll: float = POLL_SECONDS) -> bool:
+    """Run the worker loop in a daemon thread of THIS process, so the deployed Streamlit app is its own worker and no
+    separate machine is needed. Same claim / heartbeat / quota / refund logic as the standalone worker. One job at a time.
+    Idempotent: returns False if the loop is already running. A failed poll (database blip) is logged and retried."""
+    with _bg_lock:
+        t = _bg["thread"]
+        if t is not None and t.is_alive():
+            return False
+        _limit_rates()
+        stop = threading.Event()
+        name = f"{socket.gethostname()}-app-{uuid.uuid4().hex[:6]}"
+        try:                                  # beat now, so the page that started us does not show "offline" for a moment
+            store.beat(name, jobs.utcnow())
+            _last_beat[0] = time.time()
+        except Exception:  # noqa: BLE001
+            log.exception("could not record the first heartbeat")
+
+        def loop() -> None:
+            while not stop.is_set():
+                try:
+                    if run_once(store, name, review_fn):
+                        continue
+                    stop.wait(poll)
+                except Exception:  # noqa: BLE001  (keep the worker alive)
+                    log.exception("background worker poll failed")
+                    stop.wait(poll * 3)
+
+        t = threading.Thread(target=loop, name="review-worker", daemon=True)
+        t.start()
+        _bg["thread"], _bg["stop"] = t, stop
+        log.info("background worker %s started", name)
+        return True
+
+
+def stop_background(timeout: float = 5.0) -> None:
+    with _bg_lock:
+        t, stop = _bg["thread"], _bg["stop"]
+        if stop is not None:
+            stop.set()
+        if t is not None:
+            t.join(timeout)
+        _bg["thread"] = _bg["stop"] = None
+
+
 def main(argv: list[str]) -> int:
     try:
         from dotenv import load_dotenv
@@ -109,16 +163,18 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--once", action="store_true", help="drain the queue, then exit")
     a = ap.parse_args(argv)
     _setup_logging()
-    # Groq's 8K tokens/min binds before its request limit (see reviewer.main).
-    config.RPM_LIMITS[config.MODELS["reviewer"]] = min(config.RPM_LIMITS.get(config.MODELS["reviewer"], 2), 2)
+    _limit_rates()
     store = jobs.get_store()
     worker = f"{socket.gethostname()}-{uuid.uuid4().hex[:6]}"
-    try:
-        tag, _ = sandbox.ensure_image(sandbox.live_spec())
-        log.info("worker %s up; sandbox image %s ready", worker, tag)
-    except Exception as e:  # noqa: BLE001
-        log.warning("worker %s up, but the sandbox is not available (%s: %s): reviews will run without verification",
-                    worker, type(e).__name__, str(e)[:120])
+    if review.live_backend() == "e2b":
+        log.info("worker %s up; sandbox backend: e2b (hosted microVM, internet off)", worker)
+    else:
+        try:
+            tag, _ = sandbox.ensure_image(sandbox.live_spec())
+            log.info("worker %s up; sandbox image %s ready", worker, tag)
+        except Exception as e:  # noqa: BLE001
+            log.warning("worker %s up, but the sandbox is not available (%s: %s): reviews will run without verification",
+                        worker, type(e).__name__, str(e)[:120])
     try:
         while True:
             if not run_once(store, worker):
