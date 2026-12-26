@@ -484,3 +484,21 @@ that can be checked.
   that makes a call crash (a removed empty-list guard) it verifies. This matches the reasons for unsupported true findings in the dev
   pass. The writer prompt was not changed.
 - The held-out run will use the configuration of the git tag frozen-config-2026-12-20, or a later commit with the same fingerprint.
+- Update 2026-12-25 (hosted sandbox backend; no deviation from the frozen configuration). The live site now runs the generated tests in an E2B
+  microVM (SANDBOX_BACKEND=e2b) and its worker inside the Streamlit app (EMBEDDED_WORKER=1). Both are opt-in; the benchmark path, the dev
+  results and the held-out run use local Docker exactly as before. `python scripts/frozen_fingerprint.py --against frozen-config-2026-12-20`
+  reports IDENTICAL after the change (gate 63342c968cc7; prompts reviewer v1, critic critic-v1, repro repro-v2).
+  - Code touched: src/sandbox.py gained a 3-line branch in run_sandbox that fires only for tags starting `e2b:` (Docker calls are
+    unchanged; the verdict logic is untouched); new: src/sandbox_e2b.py, scripts/e2b_parity.py, scripts/e2b_build_template.py; src/review.py
+    gained `live_backend` (default docker); src/worker.py gained `start_background`.
+  - Backend parity: the 12 scenarios of `python -m src.repro selftest --live` run through the hardened Docker sandbox and through E2B gave
+    identical verdicts on 11. The twelfth probes the network: Docker refuses the connection (`None wrong_failure_type`), E2B accepts the TCP
+    handshake and drops the traffic, so the test passes without asserting anything (`None no_assertion`). Neither can confirm a finding.
+    scripts/e2b_parity.py pins the E2B value for that scenario as the one documented difference.
+  - Offline check: E2B's "internet off" is verified on data, not on connect(): DNS lookup fails, an HTTP request to a raw IP gets no reply, a
+    TLS handshake fails, a UDP DNS query gets no answer. The same four tests fail in an online sandbox (positive control).
+  - Environment: template python:3.11 (3.11.18 when built; the local image tracks the current 3.11 patch release), coverage 7.2.7, pytest
+    7.4.4, 1 vCPU, 512 MB. The runner script and pytest recorder are the Docker path's own (`sandbox.RUN_SH`, `sandbox.SANDBOX_PLUGIN`).
+  - Not equivalent to Docker: no read-only root and dropped capabilities (the microVM is the boundary), passwordless sudo for the in-VM user,
+    and code leaves the machine (the site says that submitted code is sent to E2B).
+  - Live results remain outside the metrics, as before.

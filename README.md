@@ -62,21 +62,28 @@ were seen, is in [docs/evaluation.md](docs/evaluation.md).
 ## How it is deployed (all free)
 
 ```
-Visitor --> Streamlit site (Community Cloud) --> job queue (MongoDB Atlas) <-- worker (author's computer, Docker)
-                                                                                 |--> Groq and Gemini APIs
-                                                                                 '--> hardened sandbox container
+Visitor --> Streamlit site (Community Cloud) --> job queue (MongoDB Atlas) <-- worker thread inside the same app
+                                                                                |--> Groq and Gemini APIs
+                                                                                '--> hosted sandbox (E2B microVM, internet off)
 
 Pull request --> GitHub Action (GitHub's runners, Docker included) --> same review core --> one updating PR comment
 ```
 
 - One review function, `review_change(old, new)` in `src/review.py`, is shared by the site and the PR bot.
-- Code from strangers runs only inside a container with no network, a read-only filesystem, all capabilities dropped, an
-  unprivileged user, a size-capped /tmp and memory, CPU and process limits. Their requirements are not installed (Python 3.11,
-  standard library only), so findings in code that needs other packages stay at "needs your check".
-- The site and the bot share a daily budget in the queue database (the same free API keys), the site shows "reviewer offline"
-  when the worker is not running, and a review that fails because of the service is refunded and never shown as "no issues".
+- Code from strangers never runs on the site's own host. On the deployed site it runs in a hosted E2B microVM that is created with
+  the internet off (no secrets inside; pytest and coverage are preinstalled in the template). The local setup uses a hardened
+  Docker container instead: no network, a read-only filesystem, all capabilities dropped, an unprivileged user, a size-capped
+  /tmp and memory, CPU and process limits. Either way their requirements are not installed (Python 3.11, standard library
+  only), so findings in code that needs other packages stay at "needs your check". Both backends give the same verdict on 11
+  of the 12 sandbox self-test scenarios; the twelfth (a repro that opens a network connection) legitimately differs and is
+  pinned in scripts/e2b_parity.py.
+- The site and the bot share a daily budget in the queue database (the same free API keys). The site shows "reviewer offline"
+  when no worker is running, and a review that fails because of the service is refunded and never shown as "no issues".
+  If the hosted sandbox is unavailable (credit used up, outage), reviews still run, findings stay at "needs your check" and
+  the page says that some checks could not run.
 - Submitted code is deleted from the queue when its review finishes (and every job expires after 24 hours). It is sent to the
-  Groq and Gemini APIs, whose free tiers may log inputs under their own terms; the site says so.
+  Groq and Gemini APIs, whose free tiers may log inputs under their own terms, and, on the deployed site, to E2B for the
+  sandbox run; the site says so.
 - The PR bot runs only for pull requests from the same repository (never forks), with a token that can read code and write
   comments, and updates a single comment per pull request.
 
@@ -95,10 +102,16 @@ python -m streamlit run app.py                                               # t
 python -m src.pr_review --repo . --base <sha> --head <sha> --sandbox --out report.md   # what the PR bot does
 ```
 
+The deployed setup needs no extra machine: set the secrets `MONGODB_URI`, `GROQ_API_KEY`, `GEMINI_API_KEY`, `E2B_API_KEY`,
+`SANDBOX_BACKEND = "e2b"` and `EMBEDDED_WORKER = "1"` on Streamlit Community Cloud. `EMBEDDED_WORKER=1` makes the app run the worker
+loop in a thread of its own process, and `SANDBOX_BACKEND=e2b` sends the generated tests to E2B instead of local Docker. Both are
+opt-in: unset, you get the standalone worker and Docker shown above. `python scripts/e2b_build_template.py` builds the E2B template
+and `python scripts/e2b_parity.py` compares the two sandbox backends scenario by scenario.
+
 ## Repository map
 
 - `src/` the pipeline: `reviewer`, `static_analysis`, `repro_gen` and `repro` and `sandbox`, `critic`, `gate`, `pipeline`;
-  deployment: `review` (shared core), `jobs`, `worker`, `pr_review`, `gh_comment`. `app.py` is the site.
+  deployment: `review` (shared core), `jobs`, `worker`, `sandbox_e2b` (hosted sandbox), `pr_review`, `gh_comment`. `app.py` is the site.
 - `benchmark/` the dataset, labelling, replay and metrics tools. `docs/` problem statement, signals, evaluation protocol, STATUS.
 - `.github/workflows/pr-review.yml` the PR bot. `scripts/frozen_fingerprint.py` checks the frozen configuration.
 
@@ -110,7 +123,13 @@ tag `frozen-config-2026-12-20` marks the configuration the held-out run will use
 
 ## Known limitations
 
-- The worker runs on the author's computer, so the site is live only while it is on; the PR bot has no such limit.
+- The deployed site runs its worker inside the Streamlit app, so a review can start only while the app is awake; Community Cloud
+  puts idle apps to sleep and the next visit wakes it. One review runs at a time.
+- The hosted sandbox runs on a one-time free credit that expires on 2028-01-01 (no card is attached, so it cannot be overspent).
+  After that, or during an outage, findings stay at "needs your check" until another sandbox is configured.
+- E2B's "internet off" accepts the TCP handshake and then drops the traffic (DNS fails, no data flows), unlike Docker, which
+  refuses the connection. The in-VM user has passwordless sudo (the provider's setup); the isolation boundary is the microVM,
+  the missing network and the absence of secrets inside it.
 - Free tiers: daily request limits cap how many reviews can run, and answers can vary between runs of the same model.
 - A change that removes a check (for example a deleted validation) is usually reported but often stays at "needs your check":
   the generated test tends to assert nothing. A change that makes code crash usually verifies.

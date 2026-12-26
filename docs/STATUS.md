@@ -354,3 +354,42 @@ Held-out test projects (for example tqdm, black, PySnooper) stay untouched until
 - Tests: 468 passed, 18 skipped.
 - Still pending: held-out test (tqdm, black, PySnooper; run once), ablations (benchmark/ablate.py), calibrator, dashboard, a 24/7 host for the worker (the laptop is the only host; an always-free cloud VM is an option, not set up).
 - Plan for everything that is left (laptop independence, CI, held-out test, ablations, write-up): docs/NEXT_STEPS.md. Read it together with this section.
+
+## CURRENT STATE 2026-12-25 (read this first; supersedes CURRENT STATE 2026-12-20 where they conflict)
+- Phase 1 (independence from the laptop) is done. The public site reviews code with no laptop, no Docker and no card. The worker runs as a
+  thread inside the Streamlit app (`worker.start_background`, on when the secret EMBEDDED_WORKER=1) and submitted code runs in a hosted E2B
+  microVM created with the internet off (`src/sandbox_e2b.py`, on when SANDBOX_BACKEND=e2b). Both switches are opt-in: unset, everything
+  behaves as before (standalone worker, local Docker). The held-out run and the benchmark use local Docker, never E2B.
+- Why this and not a VM: no card works for international verification (Oracle, Google) and Azure for Students rejected the Sharda email
+  domain ("domain is not registered"). E2B Hobby needs no card: $100 one-time credit that expires 2028-01-01 (console, Billing), so it
+  cannot be overspent. If the credit runs out or E2B is down, reviews still run, findings stay at "needs your check" and the page says
+  that some checks could not run (SandboxError is turned into "signal unavailable", never into a 0.0).
+- Code: commit 0a4a76e (E2B backend; a 3-line hook in `sandbox.run_sandbox` that fires only for tags starting `e2b:`; scripts/e2b_parity.py;
+  tests) and commit 5db4b23 (`review.live_backend`, `worker.start_background`, app wiring, a notice that names E2B). Tests: 490 passed,
+  18 skipped. This section's commit adds scripts/e2b_build_template.py and the docs.
+- Live site secrets (Streamlit Community Cloud): MONGODB_URI, GROQ_API_KEY, GEMINI_API_KEY, E2B_API_KEY, SANDBOX_BACKEND="e2b",
+  EMBEDDED_WORKER="1". This replaces "secret MONGODB_URI only; no API keys on the site" in the 2026-12-20 section. The keys are the same free
+  keys the PR bot and the local worker use; rotate them if they are ever exposed. Strangers' code never runs in the Streamlit container
+  (only ruff parses it there); it runs in E2B.
+- E2B template `crabench-live-py311` (rebuild: scripts/e2b_build_template.py): python:3.11 (3.11.18 when built), coverage 7.2.7, pytest 7.4.4,
+  1 vCPU, 512 MB, empty world-writable /src and /out. The runner script and pytest recorder are the same ones the Docker path uses
+  (`sandbox.RUN_SH`, `sandbox.SANDBOX_PLUGIN`), so repro.py and the gate cannot tell the backends apart.
+- Evidence, all from 2026-12-21 to 2026-12-25: (1) parity: the 12 live scenarios of `src.repro` run through E2B and through the hardened Docker
+  sandbox gave identical verdicts on 11; the twelfth (a repro that opens a network connection) differs on purpose: Docker `None
+  wrong_failure_type`, E2B `None no_assertion`, both "not verified". scripts/e2b_parity.py pins the E2B value and exits 0 only if it matches.
+  (2) E2B's offline mode accepts the TCP handshake and drops the traffic, so the check asserts on data (DNS fails, no HTTP reply over a raw
+  IP, no TLS handshake, no UDP DNS answer) and has a positive control: the same four tests fail in an online sandbox. (3) End to end: a
+  review through the real queue, real LLMs and E2B with no Docker flagged the removed guard, high confidence, sandbox 1.0, in 8 seconds;
+  the same through the website. (4) The queue's heartbeat record, sampled for 70 seconds while the public site was awake, showed one worker,
+  `localhost-app-e4662d` (the Streamlit container), and no laptop worker.
+- Frozen configuration: unchanged. `python scripts/frozen_fingerprint.py --against frozen-config-2026-12-20` reports IDENTICAL (gate 63342c968cc7,
+  prompts reviewer v1, critic critic-v1, repro repro-v2).
+- Phase 0.1 done: the PR bot comment updates in place (PR #1 has 3 commits and one bot comment, marked edited, footer refreshed with the
+  interval); PR #1 is closed, not merged, and stays as the public demo.
+- Known limits of the new setup: the app sleeps when idle and the next visit wakes it; one review at a time; the hosted sandbox has a finite
+  credit; offline means "traffic dropped", not "connect refused"; the in-VM user has passwordless sudo (the provider's setup; the boundary is
+  the microVM, no network, no secrets inside); submitted code is sent to E2B as well as to Groq and Gemini, and the site says so.
+- The site and the held-out run share the same free API keys. Before the held-out run, pause the site (delete the EMBEDDED_WORKER secret) or
+  lower DAILY_REVIEW_LIMIT, so the quota days belong to the run.
+- Still pending: failover test (NEXT_STEPS 1.3), CI (2.1), test speed, held-out test (tqdm, black, PySnooper; run once), ablations
+  (benchmark/ablate.py), calibrator, hand-label audit, dashboard, write-up. Plan: docs/NEXT_STEPS.md, read together with this section.

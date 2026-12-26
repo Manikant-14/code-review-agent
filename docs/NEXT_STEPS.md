@@ -6,31 +6,33 @@
 - Models, prompts, signal weights, the gate and the review-input limits are FROZEN until the held-out test has run (tag frozen-config-2026-12-20, tests/test_frozen_config.py, scripts/frozen_fingerprint.py). Any change needs a Deviations-log entry in docs/evaluation.md first.
 - Code is checked before it is handed over: tests, a real PowerShell parse of every block, and an end-to-end run on a scratch clone where possible. A block that contains markdown with triple backticks must be wrapped in a longer fence in the chat (it broke a paste once).
 
-## Where things stand (2026-12-20)
-- Built and live: shared core `review_change` (src/review.py), hardened sandbox, website (https://code-review-agent-14.streamlit.app) with the Atlas queue and a worker, PR bot (GitHub Action), README, STATUS, evaluation section on the frozen configuration. 468 tests pass.
-- Not done: laptop independence, CI, the held-out test, ablations, calibrator, hand-label audit, write-up.
+## Where things stand (2026-12-25; Phase 1 done)
+- Built and live: shared core `review_change` (src/review.py), hardened sandbox, website (https://code-review-agent-14.streamlit.app) with the Atlas queue, PR bot (GitHub Action), README, STATUS, evaluation section on the frozen configuration. Since 2026-12-25 the site needs no laptop: its worker is a thread inside the Streamlit app and submitted code runs in a hosted E2B microVM (read the CURRENT STATE 2026-12-25 section of docs/STATUS.md). 490 tests pass.
+- Not done: failover test, CI, the held-out test, ablations, calibrator, hand-label audit, write-up.
 - Dev results (frozen configuration): auto-post precision 0.81 (0.60 to 0.92, goal above 0.90), escalation 0.76 (goal below 0.40). The goals were not met; the held-out run is the real test.
 
 ## Decisions already made
 - Labels shown to users are "high confidence" and "needs your check", not "verified".
 - The PR bot is a GitHub Action for same-repository pull requests only. The website's worker must NOT run on GitHub Actions: GitHub's Actions terms exclude serverless-style use and activity unrelated to the repository's own software project. Host the worker elsewhere.
 - The live sandbox is a stdlib-only Python 3.11 image with the hardened container flags; benchmark environments are separate.
+- The deployed site runs its worker as a thread in the Streamlit app (EMBEDDED_WORKER=1) and runs submitted code in a hosted E2B microVM with the internet off (SANDBOX_BACKEND=e2b). Both are opt-in; local Docker and the standalone worker stay the default. Reason: no card works for an always-free VM and Azure for Students rejected the Sharda domain. The held-out run and the benchmark use local Docker, not E2B.
 - Daily budget in Atlas: 50 reviews for the site, the PR bot stops at 30 (one shared counter, same API keys).
 - Live usage is never added to the dev or the test set.
 
 ## Plan (status: [ ] open, [x] done)
 
 ### Phase 0: loose ends
-- [ ] 0.1 Check that the PR bot comment updates in place after a second push to PR #1, then close PR #1 without merging (keep it as the public demo).
+- [x] 0.1 The PR bot comment updates in place after a second push (checked 2026-12-21: PR #1 has 3 commits and one comment, marked edited; the footer was refreshed with the interval). PR #1 is closed without merging and stays as the public demo.
 - [x] 0.2 The gate hash in the dev records equals the frozen hash 63342c968cc7 (checked 2026-12-20).
 
-### Phase 1: independence from the laptop (free only)
-- [ ] 1.0 Decide the host: does Manikant have a card that Oracle or Google accept for identity verification?
-- [ ] 1.1 Primary: an always-free VM running the worker. Oracle Always Free Ampere A1 (2 OCPU and 12 GB since the June 2026 cut; capacity can be unavailable). Fallback: Google Cloud e2-micro (us-west1, us-central1 or us-east1; 1 GB RAM, so add swap; 1 GB egress per month). Docker, a systemd unit, .env with mode 600, key-only SSH, no inbound ports except SSH, automatic security updates, dedicated API keys with low quotas.
-- [ ] 1.2 Runbook docs/OPERATIONS.md and deploy/worker.service in the repo; restart on failure; log rotation.
-- [ ] 1.3 Failover test: stop the service, the site shows "offline" within about 2 minutes; start it, it recovers. Retire the laptop as the default host and keep it as a fallback.
-- [ ] 1.4 If no card works: a "reduced mode" on the site (review without the sandbox when the worker is offline, clearly labelled, API keys as Streamlit secrets). Decide at 1.0.
-- [ ] 1.5 Visibility: show when the worker was last seen; optional free uptime pinger.
+### Phase 1: independence from the laptop (free only) - DONE 2026-12-25 except 1.3 and 1.4 to 1.6
+- [x] 1.0 Host decision: no card works for international verification, so Oracle and Google were out; Azure for Students rejected the Sharda domain. Chosen: a hosted sandbox with no card (E2B Hobby, $100 one-time credit, expires 2028-01-01) plus a worker thread inside the Streamlit app, instead of a VM.
+- [x] 1.1 E2B backend: src/sandbox_e2b.py, a 3-line hook in sandbox.run_sandbox, template `crabench-live-py311` (scripts/e2b_build_template.py), parity with Docker on 11 of 12 scenarios plus one documented difference (scripts/e2b_parity.py), unit tests.
+- [x] 1.2 Embedded worker and deployment: `worker.start_background`, secrets on Streamlit Cloud, notice that names E2B. Verified: the heartbeat record shows only the cloud worker, no laptop worker.
+- [ ] 1.3 Failover test: (a) E2B unavailable (set a wrong E2B_API_KEY in the Streamlit secrets, or lock it by another means): the site must still review, findings stay at "needs your check" and the page shows the "some checks could not run" notice; restore the key and it recovers. (b) Wake the app from sleep with a review as the first request. (c) Delete the EMBEDDED_WORKER secret: the site shows offline.
+- [ ] 1.4 Credit watch: look at the E2B Billing page monthly; the credit expires 2028-01-01 and then the sandbox signal is gone. Options then: another no-card hosted sandbox (Vercel Sandbox on Hobby was seen in a comparison but not verified), or run in reduced mode (the automatic fallback already exists).
+- [ ] 1.5 Visibility: show when the worker was last seen on the page; optional free uptime pinger (not needed for correctness).
+- [ ] 1.6 Held-out run vs site: they share the free API keys. Before the run, delete the EMBEDDED_WORKER secret (or lower DAILY_REVIEW_LIMIT) so the quota days belong to the run; restore afterwards.
 
 ### Phase 2: engineering hygiene
 - [ ] 2.1 CI: a GitHub workflow that runs pytest on every push and pull request (Linux, no secrets), plus the 12-scenario live sandbox selftest on the runner (it has Docker). This is testing the repository's own software, which the Actions terms allow.
@@ -56,5 +58,5 @@ Power. The key metric depends on the number of AUTO-POSTED findings, not on the 
 ## Risks to watch
 - Free models can be retired or renamed. Watch the site and worker log for "models unavailable"; change the configuration only through the deviations process.
 - Free-tier quotas cap site use and the held-out run needs its own quota days.
-- The worker runs strangers' code. On the laptop that is a personal machine: move it (Phase 1).
-- API keys live in .env, in GitHub secrets and (planned) on the VM. Rotate them if they are ever exposed.
+- Strangers' code now runs only inside E2B microVMs (offline, no secrets inside); the Streamlit container only parses it with ruff. E2B's offline mode drops traffic instead of refusing connections, and the in-VM user has passwordless sudo; both are documented in STATUS and evaluation.md.
+- API keys live in .env, in GitHub secrets and in the Streamlit Cloud secrets (GROQ, GEMINI, E2B, MongoDB). Rotate them if they are ever exposed.

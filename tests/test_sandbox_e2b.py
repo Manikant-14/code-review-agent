@@ -153,3 +153,11 @@ def test_run_sandbox_dispatches_e2b_tags_only(tmp_path, monkeypatch):
 
 def test_network_off_tests_are_valid_python():
     compile(sandbox_e2b.NETWORK_OFF, "network_off", "exec")
+
+
+def test_template_script_pins_match_the_sandbox_tooling():
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parent.parent / "scripts" / "e2b_build_template.py").read_text(encoding="utf-8")
+    assert sandbox.TOOLING[0] == "coverage==7.2.7" and sandbox.TOOLING[1].startswith("pytest==7.4.4")
+    assert 'PINS = ["coverage==7.2.7", "pytest==7.4.4"]' in text
