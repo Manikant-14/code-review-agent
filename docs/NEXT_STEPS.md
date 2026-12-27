@@ -36,7 +36,7 @@
 - [ ] 1.6 Held-out run vs site: they share the free API keys. Before the run, delete the EMBEDDED_WORKER secret (or lower DAILY_REVIEW_LIMIT) so the quota days belong to the run; restore afterwards.
 
 ### Phase 2: engineering hygiene
-- [ ] 2.1 CI: a GitHub workflow that runs pytest on every push and pull request (Linux, no secrets), plus the 12-scenario live sandbox selftest on the runner (it has Docker). This is testing the repository's own software, which the Actions terms allow.
+- [x] 2.1 CI (done 2026-12-27, .github/workflows/ci.yml): a GitHub workflow that runs pytest on every push and pull request (Linux, no secrets), plus the 12-scenario live sandbox selftest on the runner (it has Docker). This is testing the repository's own software, which the Actions terms allow.
 - [ ] 2.2 Test speed: the suite takes about 8 s on Linux but 60 to 120 s on the laptop, although no single test takes more than about 1 s. The cost is process start and imports under Windows security scanning. Measure on the laptop (`--collect-only`, `--durations=15`), try pytest-xdist, consider a Defender exclusion for the repo and .venv; CI is the fast path.
 - [ ] 2.3 Coverage: run coverage, list modules under about 80 percent, add tests for the gaps; keep the fake-Docker unit tests and add the real-Docker selftest in CI. Do not change the behaviour of frozen modules.
 - [ ] 2.4 Reproducibility: record the exact package versions, Python version and Docker image digests used for the dev and held-out runs.
