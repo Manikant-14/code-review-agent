@@ -17,6 +17,11 @@ REPOS = ROOT / "data" / "repos"
 WORK = ROOT / "data" / "work"
 RESULTS = ROOT / "benchmark" / "repro_results"
 TIMEOUT_S = 1800
+DEV_PROJECTS = ("thefuck", "tornado", "httpie")
+
+
+def split_of(project):
+    return "dev" if project in DEV_PROJECTS else "test"
 
 
 def sh(cmd, **kw):
@@ -112,7 +117,7 @@ def verify(project, bug_id):
     github_url = read_kv(BUGSINPY / project / "project.info")["github_url"]
     out = WORK / f"{project}-{bug_id}-out"
     result = {
-        "project": project, "bug_id": int(bug_id), "split": "dev",
+        "project": project, "bug_id": int(bug_id), "split": split_of(project),
         "python_version": info.get("python_version"), "test_file": info.get("test_file"),
     }
     try:

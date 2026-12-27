@@ -502,3 +502,21 @@ that can be checked.
   - Not equivalent to Docker: no read-only root and dropped capabilities (the microVM is the boundary), passwordless sudo for the in-VM user,
     and code leaves the machine (the site says that submitted code is sent to E2B).
   - Live results remain outside the metrics, as before.
+
+## Held-out test: pre-registration (2026-12-27, before any model has seen a held-out bug)
+- Projects, in processing order: tqdm (9 bugs), black (23), PySnooper (3), cookiecutter (4), sanic (5), fastapi (16), luigi (33):
+  93 bugs, every bug of each project, none picked by hand. BugsInPy commit: 11c5f1eea954a42132cfd06bf257766a7963e0fd.
+- Deviation from the earlier plan (tqdm, black, PySnooper only): luigi, sanic, cookiecutter and fastapi are added because 51 dev
+  bugs gave only 21 auto-posted findings, so 35 bugs would give a very wide interval. This was decided after the dev results were
+  read and before any held-out result exists. The three original projects are also reported on their own.
+- Exclusions, all made before the first model call and listed with their reason: (1) the bug does not reproduce (its test must fail
+  on the buggy tree and pass on the fixed tree; benchmark/verify_repro.py); (2) the filters of benchmark/build_cases.py (test fails
+  on a symbol the fix introduced, patch only touches tests, empty diff, no code location). A project is dropped only if it has no
+  case left. A case that reproduces stays in the set even if the offline sandbox check fails: its sandbox signal is unavailable.
+- Harness and environment fixes are allowed only before the first model call, apply to a whole project and are logged here.
+- Configuration: the tag frozen-config-2026-12-20 or a commit with the same fingerprint (scripts/frozen_fingerprint.py).
+- One run. A run is repeated only after an infrastructure failure, and each repeat is logged. No metric is computed until the run
+  ends. If it cannot be finished, only projects that are complete are reported, in the processing order above.
+- Metrics, labelling, intervals and baselines: as defined in this document, on split "test" only, never pooled with dev. The
+  30-finding judge audit applies. A goal (auto-post precision above 0.90, escalation rate below 0.40) is called met only if the whole
+  95% interval is on the right side of it.

@@ -42,3 +42,10 @@ def test_test_paths_are_recognised():
         assert TEST_PATH_RE.search(p), p
     for p in ("tornado/http1connection.py", "thefuck/rules/pip_unknown_command.py", "httpie/client.py"):
         assert not TEST_PATH_RE.search(p), p
+
+
+def test_held_out_projects_are_split_test():
+    from benchmark.verify_repro import split_of
+
+    assert [split_of(p) for p in ("thefuck", "tornado", "httpie")] == ["dev"] * 3
+    assert [split_of(p) for p in ("tqdm", "black", "luigi")] == ["test"] * 3
