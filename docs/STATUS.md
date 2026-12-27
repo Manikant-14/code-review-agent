@@ -356,6 +356,7 @@ Held-out test projects (for example tqdm, black, PySnooper) stay untouched until
 - Plan for everything that is left (laptop independence, CI, held-out test, ablations, write-up): docs/NEXT_STEPS.md. Read it together with this section.
 
 ## CURRENT STATE 2026-12-25 (read this first; supersedes CURRENT STATE 2026-12-20 where they conflict)
+- 2026-12-26: failover test 1.3a passed (details in NEXT_STEPS 1.3). 1.3b and 1.3c are open.
 - Phase 1 (independence from the laptop) is done. The public site reviews code with no laptop, no Docker and no card. The worker runs as a
   thread inside the Streamlit app (`worker.start_background`, on when the secret EMBEDDED_WORKER=1) and submitted code runs in a hosted E2B
   microVM created with the internet off (`src/sandbox_e2b.py`, on when SANDBOX_BACKEND=e2b). Both switches are opt-in: unset, everything
