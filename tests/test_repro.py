@@ -182,6 +182,17 @@ def test_verify_repro_missing_source_is_unavailable(tmp_path):
 
 # ---- the whole pipeline with a stand-in for `docker run`: real run.sh, real pytest, real coverage, real plugin
 
+NO_NETWORK = """import socket
+
+
+def _refuse(*args, **kwargs):
+    raise OSError("network is unreachable (stand-in for --network none)")
+
+
+socket.socket.connect = _refuse
+"""
+
+
 def local_docker(args, timeout, check_timeout_kill=None):
     mounts, env = {}, dict(os.environ)
     for i, a in enumerate(args):
@@ -193,6 +204,9 @@ def local_docker(args, timeout, check_timeout_kill=None):
             env[k] = v
     src, out = mounts["/src"], mounts["/out"]
     env.update(SRC=src, OUT=out, PYTHON=sys.executable, PYTHONPATH=env["PYTHONPATH"].replace("/src", src))
+    if args[args.index("--network") + 1] == "none":   # honour the flag: this runs on the host, which may be online
+        Path(out, "sitecustomize.py").write_text(NO_NETWORK, encoding="utf-8")
+        env["PYTHONPATH"] = out + os.pathsep + env["PYTHONPATH"]
     subprocess.run(["bash", str(Path(out) / "run.sh"), args[-1]], env=env, capture_output=True, timeout=120)
     return subprocess.CompletedProcess(args, 0, b"", b"")
 

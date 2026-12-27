@@ -27,7 +27,7 @@ jobs:
           cache-dependency-path: requirements.txt
       # coverage lets the run_sh tests run instead of being skipped
       - run: python -m pip install -r requirements.txt coverage==7.2.7
-      - run: python -m pytest -q -rs
+      - run: python -m pytest -q -rfEs
 
   sandbox:
     runs-on: ubuntu-latest
