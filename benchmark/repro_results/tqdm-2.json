@@ -1,0 +1,11 @@
+{
+  "project": "tqdm",
+  "bug_id": 2,
+  "split": "test",
+  "python_version": "3.6.9",
+  "test_file": "tqdm/tests/tests_tqdm.py",
+  "buggy_rc": 1,
+  "fixed_rc": 0,
+  "reproduces": true,
+  "buggy_tail": "tion for alternative uses\n    from imp import find_module, load_module, acquire_lock, release_lock\n\n-- Docs: https://docs.pytest.org/en/latest/warnings.html\n=========================== short test summary info ============================\nFAILED tqdm/tests/tests_tqdm.py::test_format_meter - AssertionError: assert N...\n========================= 1 failed, 1 warning in 1.51s =========================\n"
+}

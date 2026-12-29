@@ -1,0 +1,11 @@
+{
+  "project": "tqdm",
+  "bug_id": 8,
+  "split": "test",
+  "python_version": "3.6.9",
+  "test_file": "tqdm/tests/tests_tqdm.py",
+  "buggy_rc": 1,
+  "fixed_rc": 0,
+  "reproduces": true,
+  "buggy_tail": "arning: invalid escape sequence \\s\n    argv = re.split('\\s*(--\\S+)[=\\s]*', ' '.join(sys.argv[1:]))\n\n-- Docs: https://docs.pytest.org/en/latest/warnings.html\n=========================== short test summary info ============================\nFAILED tqdm/tests/tests_tqdm.py::test_format_meter - AssertionError: assert '...\n======================== 1 failed, 2 warnings in 1.45s =========================\n"
+}

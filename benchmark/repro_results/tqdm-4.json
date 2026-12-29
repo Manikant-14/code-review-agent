@@ -1,0 +1,11 @@
+{
+  "project": "tqdm",
+  "bug_id": 4,
+  "split": "test",
+  "python_version": "3.6.9",
+  "test_file": "tqdm/tests/tests_tqdm.py",
+  "buggy_rc": 1,
+  "fixed_rc": 0,
+  "reproduces": true,
+  "buggy_tail": "ock, release_lock\n\n-- Docs: https://docs.pytest.org/en/latest/warnings.html\n=========================== short test summary info ============================\nFAILED tqdm/tests/tests_tqdm.py::test_nototal - TypeError: unsupported operan...\nERROR tqdm/tests/tests_tqdm.py::test_nototal - OSError: 1 `tqdm` instances st...\n==================== 1 failed, 1 warning, 1 error in 1.95s =====================\n"
+}
