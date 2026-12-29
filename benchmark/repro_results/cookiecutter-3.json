@@ -1,0 +1,11 @@
+{
+  "project": "cookiecutter",
+  "bug_id": 3,
+  "split": "test",
+  "python_version": "3.6.9",
+  "test_file": "tests/test_read_user_choice.py",
+  "buggy_rc": 1,
+  "fixed_rc": 0,
+  "reproduces": true,
+  "buggy_tail": "D tests/test_read_user_choice.py::test_click_invocation[1-hello] - Asser...\nFAILED tests/test_read_user_choice.py::test_click_invocation[2-world] - Asser...\nFAILED tests/test_read_user_choice.py::test_click_invocation[3-foo] - Asserti...\nFAILED tests/test_read_user_choice.py::test_click_invocation[4-bar] - Asserti...\n============================== 4 failed in 2.54s ===============================\n"
+}

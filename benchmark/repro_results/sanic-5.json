@@ -1,0 +1,11 @@
+{
+  "project": "sanic",
+  "bug_id": 5,
+  "split": "test",
+  "python_version": "3.8.3",
+  "test_file": "tests/test_logging.py",
+  "buggy_rc": 1,
+  "fixed_rc": 0,
+  "reproduces": true,
+  "buggy_tail": "=================\nFAILED tests/test_logging.py::test_logging_modified_root_logger_config - KeyE...\n============================== 1 failed in 0.59s ===============================\n/buggy/sanic/response.py:115: SyntaxWarning: \"is\" with a literal. Did you mean \"==\"?\n  if self.status is 200:\n/buggy/sanic/response.py:174: SyntaxWarning: \"is\" with a literal. Did you mean \"==\"?\n  if self.status is 200:\n"
+}

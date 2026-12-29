@@ -1,0 +1,11 @@
+{
+  "project": "cookiecutter",
+  "bug_id": 4,
+  "split": "test",
+  "python_version": "3.6.9",
+  "test_file": "tests/test_hooks.py",
+  "buggy_rc": 1,
+  "fixed_rc": 0,
+  "reproduces": true,
+  "buggy_tail": "on) as excinfo:\nE           AttributeError: module 'cookiecutter.exceptions' has no attribute 'FailedHookException'\n\ntests/test_hooks.py:180: AttributeError\n=========================== short test summary info ============================\nFAILED tests/test_hooks.py::TestExternalHooks::test_run_failing_hook - Attrib...\n============================== 1 failed in 0.47s ===============================\n"
+}

@@ -1,0 +1,11 @@
+{
+  "project": "sanic",
+  "bug_id": 4,
+  "split": "test",
+  "python_version": "3.8.3",
+  "test_file": "tests/test_requests.py",
+  "buggy_rc": 1,
+  "fixed_rc": 0,
+  "reproduces": true,
+  "buggy_tail": "loop=loop)\n\ntests/test_requests.py::test_url_for_without_server_name\n  /buggy/sanic/server.py:919: DeprecationWarning: The loop argument is deprecated since Python 3.8, and scheduled for removal in Python 3.10.\n    _shutdown = asyncio.gather(*coros, loop=loop)\n\n-- Docs: https://docs.pytest.org/en/latest/warnings.html\n======================== 1 failed, 3 warnings in 0.71s =========================\n"
+}

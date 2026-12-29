@@ -1,0 +1,11 @@
+{
+  "project": "sanic",
+  "bug_id": 3,
+  "split": "test",
+  "python_version": "3.8.3",
+  "test_file": "tests/test_url_for.py",
+  "buggy_rc": 1,
+  "fixed_rc": 0,
+  "reproduces": true,
+  "buggy_tail": "ath\", name=\"hostpath\", host=\"path.example.com\")\n        def index(request):\n            pass\n    \n        assert app.url_for(\"index\") == \"/\"\n>       assert app.url_for(\"hostindex\") == \"/\"\nE       AssertionError: assert 'example.com' == '/'\nE         - example.com\nE         + /\n\ntests/test_url_for.py:9: AssertionError\n============================== 1 failed in 0.51s ===============================\n"
+}

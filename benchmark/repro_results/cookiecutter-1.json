@@ -1,0 +1,11 @@
+{
+  "project": "cookiecutter",
+  "bug_id": 1,
+  "split": "test",
+  "python_version": "3.6.9",
+  "test_file": "tests/test_generate_context.py",
+  "buggy_rc": 1,
+  "fixed_rc": 0,
+  "reproduces": true,
+  "buggy_tail": "file.py          56     56     0%   2-112\n-----------------------------------------------------------\nTOTAL                           799    692    13%\n\n=========================== short test summary info ============================\nFAILED tests/test_generate_context.py::test_generate_context_decodes_non_ascii_chars\n============================== 1 failed in 1.89s ===============================\n"
+}

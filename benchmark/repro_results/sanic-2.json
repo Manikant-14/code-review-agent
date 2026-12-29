@@ -1,0 +1,11 @@
+{
+  "project": "sanic",
+  "bug_id": 2,
+  "split": "test",
+  "python_version": "3.8.3",
+  "test_file": "tests/test_app.py",
+  "buggy_rc": 0,
+  "fixed_rc": 0,
+  "reproduces": false,
+  "buggy_tail": "isable_gc=False min_rounds=5 min_time=0.000005 max_time=1.0 calibration_precision=10 warmup=False warmup_iterations=100000)\nrootdir: /buggy, inifile: tox.ini\nplugins: cov-2.9.0, sanic-1.6.1, sugar-0.9.3, benchmark-3.2.3\ncollected 1 item\n\ntests/test_app.py .                                                      [100%]\n\n============================== 1 passed in 0.27s ===============================\n"
+}

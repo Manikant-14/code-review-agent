@@ -1,0 +1,11 @@
+{
+  "project": "PySnooper",
+  "bug_id": 1,
+  "split": "test",
+  "python_version": "3.8.1",
+  "test_file": "tests/test_chinese.py",
+  "buggy_rc": 0,
+  "fixed_rc": 0,
+  "reproduces": false,
+  "buggy_tail": "pysnooper/variables.py:3\npysnooper/variables.py:3\n  /buggy/pysnooper/variables.py:3: DeprecationWarning: Using or importing the ABCs from 'collections' instead of from 'collections.abc' is deprecated since Python 3.3, and in 3.10 it will stop working\n    from collections import Mapping, Sequence\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n1 passed, 3 warnings in 0.50s\n"
+}

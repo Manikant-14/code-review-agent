@@ -1,0 +1,11 @@
+{
+  "project": "PySnooper",
+  "bug_id": 3,
+  "split": "test",
+  "python_version": "3.8.1",
+  "test_file": "tests/test_pysnooper.py",
+  "buggy_rc": 1,
+  "fixed_rc": 0,
+  "reproduces": true,
+  "buggy_tail": " _ _ _ _ _ _ _ _ _ \n\ns = \"Starting var:.. foo = 'baba'\\n\"\n\n    def write(s):\n>       with open(output_path, 'a') as output_file:\nE       NameError: name 'output_path' is not defined\n\npysnooper/pysnooper.py:26: NameError\n=========================== short test summary info ============================\nFAILED tests/test_pysnooper.py::test_file_output - NameError: name 'output_pa...\n1 failed in 0.88s\n"
+}

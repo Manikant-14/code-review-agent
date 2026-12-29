@@ -1,0 +1,11 @@
+{
+  "project": "cookiecutter",
+  "bug_id": 2,
+  "split": "test",
+  "python_version": "3.6.9",
+  "test_file": "tests/test_hooks.py",
+  "buggy_rc": 1,
+  "fixed_rc": 0,
+  "reproduces": true,
+  "buggy_tail": "/zipfile.py          56     56     0%   2-112\n-----------------------------------------------------------\nTOTAL                           788    642    19%\n\n=========================== short test summary info ============================\nFAILED tests/test_hooks.py::TestExternalHooks::test_run_hook - AssertionError...\n============================== 1 failed in 2.64s ===============================\n"
+}

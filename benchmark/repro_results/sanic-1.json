@@ -1,0 +1,11 @@
+{
+  "project": "sanic",
+  "bug_id": 1,
+  "split": "test",
+  "python_version": "3.8.3",
+  "test_file": "tests/test_blueprints.py",
+  "buggy_rc": 1,
+  "fixed_rc": 0,
+  "reproduces": true,
+  "buggy_tail": "-------------- Captured log call -------------------------------\nINFO     sanic.root:testing.py:29 http://127.0.0.1:59661/\nINFO     sanic.access:server.py:449 \nINFO     sanic.root:server.py:855 Starting worker [667]\nINFO     sanic.root:server.py:858 Stopping worker [667]\nINFO     sanic.root:app.py:1180 Server Stopped\n============================== 1 failed in 0.88s ===============================\n"
+}
