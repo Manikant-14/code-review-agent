@@ -47,6 +47,12 @@ PROJECT_REQUIREMENTS = {
     # Python 3.6: the default tooling pins need 3.7, so name the last versions that install.
     "cookiecutter": ("coverage==6.2", "freezegun", "future", "pytest==7.0.1", "pytest-cov", "pytest-mock"),
 }
+# Pins that PyPI no longer serves, taken from the same release tag on GitHub.
+MOVED_REQUIREMENTS = {
+    "requests-async==0.5.0": "requests-async @ https://github.com/encode/requests-async/archive/refs/tags/0.5.0.tar.gz",
+}
+# Projects whose tests import helper files added by the fix: these come from the fixed commit together with the test file.
+HELPER_DIRS = {"PySnooper": ("tests",)}
 # Written by the project's installer, imported by its code, absent from a plain checkout.
 GENERATED_FILES = {"black": {"_black_version.py": 'version = "0.0.0"\n'}}
 
@@ -185,7 +191,7 @@ def read_requirements(bug_dir: Path) -> list[str]:
     req = bug_dir / "requirements.txt"
     raw = req.read_bytes() if req.exists() else b""
     encoding = "utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8"
-    found = normalize_requirements(raw.decode(encoding, errors="replace"))
+    found = [MOVED_REQUIREMENTS.get(r, r) for r in normalize_requirements(raw.decode(encoding, errors="replace"))]
     return found + [r for r in PROJECT_REQUIREMENTS.get(bug_dir.parent.parent.name, ()) if r not in found]
 
 
@@ -312,6 +318,14 @@ def extract_tree(repo: Path, commit: str, dest: Path, overlay_from: Optional[str
         out = dest / path
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(r.stdout)
+    for folder in HELPER_DIRS.get(repo.name, ()) if overlay_from else ():
+        r = subprocess.run(["git", "-C", str(repo), "-c", "core.autocrlf=false", "-c", "core.eol=lf",
+                            "archive", "--format=tar", overlay_from, folder], capture_output=True, check=True)
+        with tarfile.open(fileobj=io.BytesIO(r.stdout)) as tf:
+            for m in tf.getmembers():
+                if m.isfile() and ".." not in m.name.split("/"):
+                    (dest / m.name).parent.mkdir(parents=True, exist_ok=True)
+                    (dest / m.name).write_bytes(tf.extractfile(m).read())
     add_generated_files(repo.name, dest)
     return dest
 

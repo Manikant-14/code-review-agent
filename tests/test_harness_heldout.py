@@ -1,4 +1,6 @@
 """Harness fixes for the held-out projects (docs/evaluation.md, "Harness fixes")."""
+import subprocess
+
 from src import sandbox
 
 
@@ -32,3 +34,24 @@ def test_generated_files_are_added_but_never_overwritten(tmp_path):
     target.write_text("kept", encoding="utf-8")
     sandbox.add_generated_files("black", tmp_path)
     assert target.read_text(encoding="utf-8") == "kept"
+
+
+def test_moved_requirement_points_at_its_release_tag(tmp_path):
+    d = bug_dir(tmp_path, "sanic", b"requests-async==0.5.0\n")
+    assert sandbox.read_requirements(d)[0].endswith("/tags/0.5.0.tar.gz")
+
+
+def test_helper_directories_come_with_the_test_file(tmp_path):
+    repo = tmp_path / "PySnooper"
+    (repo / "tests").mkdir(parents=True)
+
+    def commit(name):
+        (repo / "tests" / name).write_text(name, encoding="utf-8")
+        for args in (["add", "."], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", name]):
+            subprocess.run(["git", "-C", str(repo), *args], check=True)
+        return subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    buggy, fixed = commit("test_a.py"), commit("helper.py")
+    tree = sandbox.extract_tree(repo, buggy, tmp_path / "out", fixed, ("tests/test_a.py",))
+    assert (tree / "tests" / "helper.py").exists()

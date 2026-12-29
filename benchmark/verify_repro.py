@@ -11,7 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from src.sandbox import add_generated_files, read_requirements, run_test_script
+from src.sandbox import HELPER_DIRS, add_generated_files, read_requirements, run_test_script
 
 ROOT = Path(__file__).resolve().parent.parent
 BUGSINPY = ROOT / "data" / "BugsInPy" / "projects"
@@ -60,6 +60,8 @@ def prepare(project, bug_id, info, github_url):
             git("-C", str(dest), "checkout", "--quiet", commit)
     for tf in filter(None, (t.strip() for t in info["test_file"].split(";"))):
         git("-C", str(buggy), "checkout", "--quiet", info["fixed_commit_id"], "--", tf)
+    for folder in HELPER_DIRS.get(project, ()):
+        git("-C", str(buggy), "checkout", "--quiet", info["fixed_commit_id"], "--", folder)
     for tree in (buggy, fixed):
         add_generated_files(project, tree)
     return buggy, fixed

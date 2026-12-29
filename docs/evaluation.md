@@ -530,3 +530,5 @@ Found by rehearsing benchmark/verify_repro.py without Docker. The dev environmen
 - cookiecutter (Python 3.6): coverage 6.2, freezegun, future, pytest 7.0.1, pytest-cov and pytest-mock are added; its
   `tox <test>` command is run as pytest.
 - Not yet checked: the offline sandbox images for held-out cases.
+- sanic (2026-12-29, before any model call): requests-async 0.5.0 is no longer on PyPI, so it is installed from the 0.5.0 tag on GitHub.
+- PySnooper (2026-12-29, before any model call): the tests/ helpers of the fixed commit come with its test file. Without them bug 2 failed on an ImportError instead of the bug.
