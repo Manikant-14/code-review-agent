@@ -520,3 +520,13 @@ that can be checked.
 - Metrics, labelling, intervals and baselines: as defined in this document, on split "test" only, never pooled with dev. The
   30-finding judge audit applies. A goal (auto-post precision above 0.90, escalation rate below 0.40) is called met only if the whole
   95% interval is on the right side of it.
+
+### Harness fixes for the held-out projects (2026-12-29, before any model call)
+Found by rehearsing benchmark/verify_repro.py without Docker. The dev environments are unchanged (same image keys for all 51 cases).
+- All projects: UTF-16 requirements files are decoded; verify_repro installs the same requirement list as the sandbox build and,
+  like it, adds pytest 7.4.4 if absent.
+- black: _black_version.py (written by its installer) is added to each checkout.
+- PySnooper: decorator, future, python_toolbox and six are added.
+- cookiecutter (Python 3.6): coverage 6.2, freezegun, future, pytest 7.0.1, pytest-cov and pytest-mock are added; its
+  `tox <test>` command is run as pytest.
+- Not yet checked: the offline sandbox images for held-out cases.

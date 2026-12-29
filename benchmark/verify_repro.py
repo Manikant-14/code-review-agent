@@ -11,6 +11,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from src.sandbox import add_generated_files, read_requirements, run_test_script
+
 ROOT = Path(__file__).resolve().parent.parent
 BUGSINPY = ROOT / "data" / "BugsInPy" / "projects"
 REPOS = ROOT / "data" / "repos"
@@ -58,6 +60,8 @@ def prepare(project, bug_id, info, github_url):
             git("-C", str(dest), "checkout", "--quiet", commit)
     for tf in filter(None, (t.strip() for t in info["test_file"].split(";"))):
         git("-C", str(buggy), "checkout", "--quiet", info["fixed_commit_id"], "--", tf)
+    for tree in (buggy, fixed):
+        add_generated_files(project, tree)
     return buggy, fixed
 
 
@@ -71,12 +75,12 @@ def runner_script(info):
     # (or the editable install of the project itself) cannot abort the whole install.
     return rf"""set -u
 : > /out/pip.log
-sed -e 's/\r$//' -e '/^\s*#/d' -e '/^\s*$/d' -e '/^-e/d' /bug/requirements.txt > /out/reqs.txt
 while IFS= read -r req; do
   pip install -q "$req" >> /out/pip.log 2>&1 || echo "FAILED: $req" >> /out/pip.log
 done < /out/reqs.txt
 # jinja2 < 3.1 imports markupsafe.soft_unicode, removed in markupsafe 2.1
 if pip show jinja2 > /dev/null 2>&1; then pip install -q "markupsafe<2.1" >> /out/pip.log 2>&1 || echo "FAILED: markupsafe pin" >> /out/pip.log; fi
+pip show pytest > /dev/null 2>&1 || pip install -q pytest==7.4.4 >> /out/pip.log 2>&1 || echo "FAILED: pytest" >> /out/pip.log
 for v in buggy fixed; do
   cd /$v
   PYTHONPATH="/$v{extra}" timeout 600 bash /out/test_cmd.sh > /out/$v.log 2>&1
@@ -88,7 +92,9 @@ done
 def run_in_docker(info, bug_dir, buggy, fixed, out):
     out.mkdir(parents=True, exist_ok=True)
     cmd_text = (bug_dir / "run_test.sh").read_text(encoding="utf-8", errors="replace")
-    (out / "test_cmd.sh").write_text(cmd_text.replace("\r\n", "\n"), encoding="utf-8", newline="\n")
+    (out / "test_cmd.sh").write_text(run_test_script(cmd_text), encoding="utf-8", newline="\n")
+    reqs = "".join(r + "\n" for r in read_requirements(bug_dir))
+    (out / "reqs.txt").write_text(reqs, encoding="utf-8", newline="\n")
     (out / "runner.sh").write_text(runner_script(info), encoding="utf-8", newline="\n")
     image = "python:" + ".".join(info["python_version"].split(".")[:2])
     cmd = [

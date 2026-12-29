@@ -41,6 +41,14 @@ ENV_VERSION = "1"
 TOOLING = ("coverage==7.2.7", "pytest==7.4.4 (only if absent)")
 REPRO_FILE = "sandbox_repro_test.py"
 IMAGE_PREFIX = "crabench-env:"
+# Harness fixes for held-out projects, each applied to the whole project (logged in docs/evaluation.md).
+PROJECT_REQUIREMENTS = {
+    "PySnooper": ("decorator", "future", "python_toolbox", "six"),
+    # Python 3.6: the default tooling pins need 3.7, so name the last versions that install.
+    "cookiecutter": ("coverage==6.2", "freezegun", "future", "pytest==7.0.1", "pytest-cov", "pytest-mock"),
+}
+# Written by the project's installer, imported by its code, absent from a plain checkout.
+GENERATED_FILES = {"black": {"_black_version.py": 'version = "0.0.0"\n'}}
 
 # Cases whose BugsInPy test cannot run offline. `check` reports them as SKIP instead of failing; the evidence is in
 # docs/evaluation.md ("Sandbox environment"). Repro runs stay offline regardless.
@@ -172,6 +180,21 @@ def normalize_requirements(text: str) -> list[str]:
     return [ln for ln in lines if ln and not ln.startswith("#") and not ln.startswith("-e")]
 
 
+def read_requirements(bug_dir: Path) -> list[str]:
+    """A bug's pinned requirements plus what its whole project needs. Some BugsInPy files are UTF-16."""
+    req = bug_dir / "requirements.txt"
+    raw = req.read_bytes() if req.exists() else b""
+    encoding = "utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8"
+    found = normalize_requirements(raw.decode(encoding, errors="replace"))
+    return found + [r for r in PROJECT_REQUIREMENTS.get(bug_dir.parent.parent.name, ()) if r not in found]
+
+
+def run_test_script(text: str) -> str:
+    """run_test.sh with LF endings. `tox <test id>` (cookiecutter) is run as pytest: tox would need the network."""
+    text = text.replace("\r\n", "\n")
+    return "\n".join("python -m pytest " + ln[4:] if ln.startswith("tox ") else ln for ln in text.split("\n"))
+
+
 def env_key(python_minor: str, requirements: list[str]) -> str:
     blob = "\n".join([ENV_VERSION, python_minor, *requirements, "--tooling--", *TOOLING])
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:12]
@@ -183,13 +206,12 @@ def read_env_spec(case_id: str, bugsinpy_dir: Optional[Path] = None) -> EnvSpec:
     if not bug_dir.exists():
         raise SandboxError(f"no BugsInPy data for {case_id} at {bug_dir} (see STATUS.md: clone BugsInPy into data\\)")
     info = read_kv(bug_dir / "bug.info")
-    req = bug_dir / "requirements.txt"
     return EnvSpec(
         case_id=case_id,
         python_minor=".".join(info["python_version"].split(".")[:2]),
-        requirements=normalize_requirements(req.read_text(encoding="utf-8", errors="replace")) if req.exists() else [],
+        requirements=read_requirements(bug_dir),
         pythonpath=[p.strip().strip("/") for p in info.get("pythonpath", "").split(";") if p.strip()],
-        run_test=(bug_dir / "run_test.sh").read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n"),
+        run_test=run_test_script((bug_dir / "run_test.sh").read_text(encoding="utf-8", errors="replace")),
         test_files=[t.strip() for t in info.get("test_file", "").split(";") if t.strip()],
     )
 
@@ -254,6 +276,12 @@ def ensure_image(spec: EnvSpec, docker: Optional[Callable] = None, log: Callable
 
 # ---------------------------------------------------------------- trees
 
+def add_generated_files(project: str, tree: Path) -> None:
+    for name, text in GENERATED_FILES.get(project, {}).items():
+        if not (tree / name).exists():
+            write_lf(tree / name, text)
+
+
 def extract_tree(repo: Path, commit: str, dest: Path, overlay_from: Optional[str] = None,
                  overlay_paths: tuple[str, ...] = ()) -> Path:
     """Fresh copy of one commit via `git archive` (LF endings as stored, no .git). Optionally copy some files from another commit."""
@@ -284,6 +312,7 @@ def extract_tree(repo: Path, commit: str, dest: Path, overlay_from: Optional[str
         out = dest / path
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(r.stdout)
+    add_generated_files(repo.name, dest)
     return dest
 
 
